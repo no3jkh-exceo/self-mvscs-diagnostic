@@ -187,7 +187,8 @@ const DATA = {
   CONFIG: {
     APP_NAME: "2027 업무성향진단",
     APP_SUB: "동기 · 갈등 · 강점 통합 진단",
-    VERSION: "2027.3",
+    VERSION: "2027.4",
+    MODE: "full",               // "full" = 동기·갈등·강점 통합 / "lite" = 동기·갈등(MVS·CS)만 — build.py가 두 가지를 모두 만듦
     ORG: "엑설런스컨설팅",
     ADMIN_PIN: "2027",          // 강사용 화면 비밀번호 (변경 가능)
     SECRET: "EXCELLENCE-2027-WSI", // 세션 비밀번호 생성 키 (변경 시 코드 전체가 바뀜)
@@ -651,6 +652,7 @@ const DATA = {
 };
 if (typeof module !== "undefined") module.exports = DATA;
 
+
 </script>
 <script>
 /* =========================================================
@@ -758,13 +760,13 @@ const ENGINE = (function () {
   }
 
   /* ---------- 응답 신뢰도(개인 수준) ---------- */
-  const QC = { halfM: 20, halfC: 25, flat: 0.75, straight: 0.75, bw: 0.43, bwHard: 0.2, fast: 3.0 }; // 정상 응답자 시뮬레이션 95백분위 기준
+  const QC = { halfM: 20, halfC: 25, flat: 0.75, straight: 0.75, bw: 0.43, bwHard: 0.2, fast: 3.0, corner: 0.8 }; // 정상 응답자 시뮬레이션 95백분위 기준
   function halfDist(items) {
     const h = k => triScore(items.filter((_, i) => i % 2 === k)).exact;
     const a = h(0), b = h(1); return arrowLen(a, b);
   }
   function quality(ans, dur) {
-    const tri = ans.mvs.concat(ans.cs);
+    const tri = ans.mvs.concat(ans.cs), hasS = !!ans.sl;
     const flat = tri.filter(it => Math.max(it.B, it.R, it.G) - Math.min(it.B, it.R, it.G) <= 1).length / tri.length;
     const strt = arr => { const f = {}; arr.forEach(v => f[v] = (f[v] || 0) + 1); return Math.max(...Object.values(f)) / arr.length; };
     const bwAgree = (L, BW) => { let ok = 0, n = 0; BW.forEach((p, k) => { if (!p) return; n++; const blk = BLOCKS[k], mx = Math.max(...blk.map(i => L[i])); if (L[blk[p.best]] === mx) ok++; }); return n ? ok / n : 1; };
@@ -772,12 +774,14 @@ const ENGINE = (function () {
       { id: "mvsHalf", label: "동기 문항 앞뒤 일관성", value: halfDist(ans.mvs), warn: v => v > QC.halfM, fmt: v => `홀수·짝수 문항 결과 차이 ${v.toFixed(1)}점`, tip: "문항 절반씩 따로 계산한 결과가 크게 다릅니다. 상황에 따라 다르게 답했을 수 있습니다." },
       { id: "csHalf", label: "갈등 문항 앞뒤 일관성", value: halfDist(ans.cs), warn: v => v > QC.halfC, fmt: v => `홀수·짝수 문항 결과 차이 ${v.toFixed(1)}점`, tip: "갈등 장면에 따라 반응이 달라지는 편일 수 있습니다." },
       { id: "flat", label: "점수 고르게 나누기", value: flat, warn: v => v >= QC.flat, fmt: v => `4·3·3처럼 나눈 문항 ${(v * 100).toFixed(0)}%`, tip: "대부분 문항에서 점수를 고르게 나눴습니다. 결과가 HUB 쪽으로 치우칠 수 있습니다." },
-      { id: "straight", label: "같은 점수 반복", value: Math.max(strt(ans.sl), strt(ans.ol)), warn: v => v >= QC.straight, fmt: v => `한 점수에 몰린 비율 ${(v * 100).toFixed(0)}%`, tip: "강점 문항에 같은 점수를 반복했습니다. 순위 해석에 주의하세요." },
-      { id: "bw", label: "강점 응답 일치도", value: Math.min(bwAgree(ans.sl, ans.sbw), bwAgree(ans.ol, ans.obw)), warn: v => v < QC.bw, fmt: v => `점수와 비교 선택 일치 ${(v * 100).toFixed(0)}%`, tip: "1~6점 응답과 4개 중 고른 응답이 서로 맞지 않는 경우가 많습니다." }
     ];
+    if (hasS) ind.push(
+      { id: "straight", label: "같은 점수 반복", value: Math.max(strt(ans.sl), strt(ans.ol)), warn: v => v >= QC.straight, fmt: v => `한 점수에 몰린 비율 ${(v * 100).toFixed(0)}%`, tip: "강점 문항에 같은 점수를 반복했습니다. 순위 해석에 주의하세요." },
+      { id: "bw", label: "강점 응답 일치도", value: Math.min(bwAgree(ans.sl, ans.sbw), bwAgree(ans.ol, ans.obw)), warn: v => v < QC.bw, fmt: v => `점수와 비교 선택 일치 ${(v * 100).toFixed(0)}%`, tip: "1~6점 응답과 4개 중 고른 응답이 서로 맞지 않는 경우가 많습니다." });
+    else ind.push({ id: "corner", label: "한쪽으로 몰아주기", value: tri.filter(it => Math.max(it.B, it.R, it.G) === C.POINTS).length / tri.length, warn: v => v >= QC.corner, fmt: v => `10점을 한 문장에 모두 준 문항 ${(v * 100).toFixed(0)}%`, tip: "대부분 문항에서 한 문장에 10점을 모두 주었습니다. 다른 문장도 나와 비슷한 정도를 나누어 보면 결과가 더 정확해집니다." });
     if (dur && dur.n > 20) ind.push({ id: "speed", label: "응답 속도", value: dur.median, warn: v => v < QC.fast, fmt: v => `문항당 평균 ${v.toFixed(1)}초`, tip: "매우 빠르게 응답했습니다. 문장을 충분히 읽지 않았을 수 있습니다." });
     const out = ind.map(x => ({ id: x.id, label: x.label, value: x.value, bad: x.warn(x.value), text: x.fmt(x.value), tip: x.tip }));
-    const nb = out.filter(x => x.bad).length, hard = out.find(x => x.id === "bw").value < QC.bwHard;
+    const nb = out.filter(x => x.bad).length, bwI = out.find(x => x.id === "bw"), hard = !!bwI && bwI.value < QC.bwHard;
     return { ind: out, level: nb === 0 ? "양호" : (nb >= 2 || hard) ? "주의" : "보통", nbad: nb };
   }
 
@@ -785,8 +789,8 @@ const ENGINE = (function () {
     const mvs = triScore(ans.mvs), cs = triScore(ans.cs);
     const judge = mvsJudge(mvs), region = judge.key, seq = csSequence(cs);
     const len = arrowLen(mvs.exact, cs.exact);
-    const str = rankStrengths(ans.sl, ans.sbw, region);
-    const ovr = rankStrengths(ans.ol, ans.obw, region);
+    const str = ans.sl ? rankStrengths(ans.sl, ans.sbw, region) : null;
+    const ovr = ans.ol ? rankStrengths(ans.ol, ans.obw, region) : null;
     const raw = { B: 0, R: 0, G: 0 }; ans.mvs.forEach(it => COLS.forEach(c => raw[c] += it ? it[c] : 0));
     return { profile, mvs, cs, raw, rawMax: ans.mvs.length * C.POINTS, region, rule: judge.rule, near: nearBoundary(mvs), seq, arrow: { len, label: arrowLabel(len) }, str, ovr, quality: quality(ans, dur), at: new Date().toISOString() };
   }
@@ -807,21 +811,23 @@ const ENGINE = (function () {
     extra = extra || {};
     const tri = arr => arr.map(it => B11[it.B] + B11[it.R]).join("");
     const bw = arr => arr.map(p => String(p ? p.best : 0) + String(p ? p.worst : 0)).join("");
-    const body = [tri(ans.mvs), tri(ans.cs), ans.sl.join(""), bw(ans.sbw), ans.ol.join(""), bw(ans.obw)].join(".");
+    const lite = !ans.sl;
+    const body = (lite ? [tri(ans.mvs), tri(ans.cs)] : [tri(ans.mvs), tri(ans.cs), ans.sl.join(""), bw(ans.sbw), ans.ol.join(""), bw(ans.obw)]).join(".");
     const sec = Math.min(99, Math.round(extra.sec || 0));
-    const head = ["EX27B", b64e(profile.name || ""), b64e(profile.org || ""), (profile.date || kstDate()).replace(/-/g, ""), (official || "-") + "." + (extra.fit || 0) + "." + sec].join("~");
+    const head = [lite ? "EX27M" : "EX27B", b64e(profile.name || ""), b64e(profile.org || ""), (profile.date || kstDate()).replace(/-/g, ""), (official || "-") + "." + (extra.fit || 0) + "." + sec].join("~");
     const full = head + "~" + body;
     return full + "~" + (fnv(full) % 46656).toString(36).padStart(3, "0");
   }
   function decode(code) {
     const p = code.trim().split("~");
-    if (p.length !== 7 || (p[0] !== "EX27" && p[0] !== "EX27B")) throw new Error("형식 오류");
+    if (p.length !== 7 || !["EX27", "EX27B", "EX27M"].includes(p[0])) throw new Error("형식 오류");
     const full = p.slice(0, 6).join("~");
     if ((fnv(full) % 46656).toString(36).padStart(3, "0") !== p[6]) throw new Error("체크섬 불일치");
     const [m, c, sl, sbw, ol, obw] = p[5].split(".");
     const tri = s => { const out = []; for (let i = 0; i < s.length; i += 2) { const B = B11.indexOf(s[i]), R = B11.indexOf(s[i + 1]); out.push({ B, R, G: C.POINTS - B - R }); } return out; };
     const bw = s => { const out = []; for (let i = 0; i < s.length; i += 2) out.push({ best: +s[i], worst: +s[i + 1] }); return out; };
-    const ans = { mvs: tri(m), cs: tri(c), sl: sl.split("").map(Number), sbw: bw(sbw), ol: ol.split("").map(Number), obw: bw(obw) };
+    const ans = { mvs: tri(m), cs: tri(c) };
+    if (p[0] !== "EX27M") Object.assign(ans, { sl: sl.split("").map(Number), sbw: bw(sbw), ol: ol.split("").map(Number), obw: bw(obw) });
     const d = p[3], meta = p[4].split(".");
     return { ver: p[0], ans, profile: { name: b64d(p[1]), org: b64d(p[2]), date: d.slice(0, 4) + "-" + d.slice(4, 6) + "-" + d.slice(6, 8) }, official: meta[0] === "-" ? "" : meta[0], fit: +(meta[1] || 0), sec: +(meta[2] || 0) };
   }
@@ -838,7 +844,7 @@ const ENGINE = (function () {
   function scaleMatrices(ansList) {
     const out = {};
     COLS.forEach(c => { out["동기-" + D.CNAME[c]] = ansList.map(a => a.mvs.map(it => it[c])); out["갈등-" + D.CNAME[c]] = ansList.map(a => a.cs.map(it => it[c])); });
-    ["B", "R", "G", "H"].forEach(g => { out["강점-" + D.CKOR[g]] = ansList.map(a => GROUPS[g].map(i => a.sl[i])); out["과용-" + D.CKOR[g]] = ansList.map(a => GROUPS[g].map(i => a.ol[i])); });
+    if (ansList.every(a => a.sl)) ["B", "R", "G", "H"].forEach(g => { out["강점-" + D.CKOR[g]] = ansList.map(a => GROUPS[g].map(i => a.sl[i])); out["과용-" + D.CKOR[g]] = ansList.map(a => GROUPS[g].map(i => a.ol[i])); });
     return out;
   }
 
@@ -853,7 +859,8 @@ const D = DATA, E = ENGINE, CF = D.CONFIG, COL = D.COLORS;
 const $ = s => document.querySelector(s);
 const esc = v => String(v == null ? "" : v).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const toPlain = t => t.replace(/있습니다\.$/, "있다.").replace(/합니다\.$/, "한다.");
-const KP = "ex27_progress_v1", KR = "ex27_results_v1";
+const LITE = CF.MODE === "lite", APPKEY = LITE ? "mvscs" : "full";
+const KP = LITE ? "ex27m_progress_v1" : "ex27_progress_v1", KR = LITE ? "ex27m_results_v1" : "ex27_results_v1";
 
 /* ---------- 저장소 (실패 시 메모리) ---------- */
 const MEM = {}; let storeOK = true;
@@ -881,7 +888,7 @@ const srv = {
   key() { const a = store.get(KA); return (a && a.key) || ""; }
 };
 try { if (location.hash.indexOf("#s=") === 0) { const u = decodeURIComponent(location.hash.slice(3)); if (/^(https:\/\/|http:\/\/(localhost|127\.0\.0\.1))/.test(u)) store.set(KS, { url: u }); history.replaceState(null, "", location.pathname + location.search); } } catch (e) {}
-const ERRMSG = { invalid_code: "비밀번호가 맞지 않거나 마감된 세션입니다. 강사님께 확인해 주세요.", session_closed: "강사님이 세션을 마감했습니다.", no_consent: "동의하지 않은 결과는 보낼 수 없습니다.", auth: "강사 키가 맞지 않습니다.", code_in_use: "진행 중인 다른 세션이 이미 이 비밀번호를 쓰고 있습니다.", code_format: "비밀번호는 숫자 4자리입니다.", not_found: "세션을 찾을 수 없습니다." };
+const ERRMSG = { invalid_code: "비밀번호가 맞지 않거나 마감된 세션입니다. 강사님께 확인해 주세요.", session_closed: "강사님이 세션을 마감했습니다.", no_consent: "동의하지 않은 결과는 보낼 수 없습니다.", auth: "강사 키가 맞지 않습니다.", code_in_use: "진행 중인 다른 세션이 이미 이 비밀번호를 쓰고 있습니다.", code_format: "비밀번호는 숫자 4자리입니다.", not_found: "세션을 찾을 수 없습니다.", wrong_app: "이 비밀번호는 다른 진단 앱의 세션입니다. 강사님이 안내한 주소(QR)로 접속했는지 확인해 주세요." };
 const errText = (r, e) => r && r.error ? (ERRMSG[r.error] || "오류: " + r.error) : "서버에 연결할 수 없습니다. 인터넷 연결이나 서버 주소를 확인해 주세요." + (e ? "" : "");
 
 /* ---------- 다운로드 (아티팩트 뷰어/일반 브라우저 공용) ---------- */
@@ -922,8 +929,9 @@ function bindFoot() { const a = $("#toAdmin"); if (a) a.onclick = adminGate; }
 const STEPS = [];
 STEPS.push({ t: "intro", part: 1 }); D.MVS_ITEMS.forEach((_, i) => STEPS.push({ t: "tri", k: "mvs", i }));
 STEPS.push({ t: "intro", part: 2 }); D.CS_ITEMS.forEach((_, i) => STEPS.push({ t: "tri", k: "cs", i }));
-STEPS.push({ t: "intro", part: 3 }); E.STR_ORDER.forEach(i => STEPS.push({ t: "lik", k: "sl", i })); E.BLOCKS.forEach((_, b) => STEPS.push({ t: "bw", k: "sbw", b }));
-STEPS.push({ t: "intro", part: 4 }); E.OVR_ORDER.forEach(i => STEPS.push({ t: "lik", k: "ol", i })); E.BLOCKS.forEach((_, b) => STEPS.push({ t: "bw", k: "obw", b }));
+if (!LITE) { STEPS.push({ t: "intro", part: 3 }); E.STR_ORDER.forEach(i => STEPS.push({ t: "lik", k: "sl", i })); E.BLOCKS.forEach((_, b) => STEPS.push({ t: "bw", k: "sbw", b }));
+STEPS.push({ t: "intro", part: 4 }); E.OVR_ORDER.forEach(i => STEPS.push({ t: "lik", k: "ol", i })); E.BLOCKS.forEach((_, b) => STEPS.push({ t: "bw", k: "obw", b })); }
+const NPARTS = LITE ? 2 : 4;
 const QTOTAL = STEPS.filter(s => s.t !== "intro").length;
 const PARTS = {
   1: { title: "Part 1. 동기가치체계", sub: "일이 순조롭게 진행될 때", color: "linear-gradient(90deg,#2E7BD6,#D7344E,#1E9A6B)",
@@ -941,7 +949,7 @@ function durStats(pg) {
   const v = STEPS.map((s, i) => s.t !== "intro" && pg.dur && pg.dur[i] ? pg.dur[i] / 1000 : null).filter(x => x != null).sort((x, y) => x - y);
   return v.length ? { median: v[Math.floor(v.length / 2)], n: v.length, total: v.reduce((x, y) => x + y, 0) } : null;
 }
-function blankAns() { return { mvs: D.MVS_ITEMS.map(() => null), cs: D.CS_ITEMS.map(() => null), sl: new Array(28).fill(0), sbw: new Array(7).fill(null), ol: new Array(28).fill(0), obw: new Array(7).fill(null) }; }
+function blankAns() { if (LITE) return { mvs: D.MVS_ITEMS.map(() => null), cs: D.CS_ITEMS.map(() => null) }; return { mvs: D.MVS_ITEMS.map(() => null), cs: D.CS_ITEMS.map(() => null), sl: new Array(28).fill(0), sbw: new Array(7).fill(null), ol: new Array(28).fill(0), obw: new Array(7).fill(null) }; }
 function answered(st, ans) {
   if (st.t === "intro") return true;
   if (st.t === "tri") { const a = ans[st.k][st.i]; return !!a && a.B + a.R + a.G === CF.POINTS; }
@@ -957,12 +965,13 @@ function viewHome() {
   mount(`${topbar()}
   <section class="glass">
     <span class="chip">기업교육 · 리더십 · 팀워크</span>
-    <h1>나를 움직이는 동기,<br>갈등 속 나의 순서,<br>그리고 나의 강점</h1>
-    <p class="sub">세 가지 진단을 한 번에 진행합니다. 총 ${QTOTAL}문항, 약 30분이 걸리며, 중간에 멈추면 다음에 그 문항부터 이어서 할 수 있습니다.</p>
+    ${LITE ? `<h1>나를 움직이는 동기,<br>갈등 속 나의 순서</h1>
+    <p class="sub">동기가치체계와 갈등 순서, 두 가지 진단을 진행합니다. 총 ${QTOTAL}문항, 약 15분이 걸리며, 중간에 멈추면 다음에 그 문항부터 이어서 할 수 있습니다.</p>` : `<h1>나를 움직이는 동기,<br>갈등 속 나의 순서,<br>그리고 나의 강점</h1>
+    <p class="sub">세 가지 진단을 한 번에 진행합니다. 총 ${QTOTAL}문항, 약 30분이 걸리며, 중간에 멈추면 다음에 그 문항부터 이어서 할 수 있습니다.</p>`}
     <div class="parts">
       <div class="part"><div class="dots"><i class="dot" style="background:${COL.B}"></i><i class="dot" style="background:${COL.R}"></i><i class="dot" style="background:${COL.G}"></i></div><b>동기가치체계</b><span>순조로울 때 · ${D.MVS_ITEMS.length}문항</span></div>
       <div class="part"><div class="dots"><i class="dot" style="background:${COL.G}"></i><i class="dot" style="background:${COL.B}"></i><i class="dot" style="background:${COL.R}"></i></div><b>갈등 순서</b><span>갈등이 있을 때 · ${D.CS_ITEMS.length}문항</span></div>
-      <div class="part"><div class="dots"><i class="dot" style="background:${COL.B}"></i><i class="dot" style="background:${COL.R}"></i><i class="dot" style="background:${COL.G}"></i><i class="dot" style="background:${COL.H}"></i></div><b>강점 · 과용 강점</b><span>28가지 강점 · 70문항</span></div>
+      ${LITE ? "" : `<div class="part"><div class="dots"><i class="dot" style="background:${COL.B}"></i><i class="dot" style="background:${COL.R}"></i><i class="dot" style="background:${COL.G}"></i><i class="dot" style="background:${COL.H}"></i></div><b>강점 · 과용 강점</b><span>28가지 강점 · 70문항</span></div>`}
     </div>
   </section>
   ${pg ? `<section class="glass"><h2>진행 중인 진단이 있습니다</h2><p class="sub">${esc(pg.profile.name)}님 · ${doneCount(pg.ans)} / ${QTOTAL}문항 완료 (${pct}%)</p><div class="bar" style="margin:8px 0 14px"><i style="width:${pct}%"></i></div><div class="row"><button class="btn primary" id="resume">이어서 진단하기</button><button class="btn ghost" id="fresh">새로 시작하기</button></div></section>`
@@ -1023,7 +1032,7 @@ function viewStart() {
     let session = null;
     if (online) {
       busy = true; err.textContent = ""; $("#go").textContent = "비밀번호 확인 중…";
-      let r = null; try { r = await srv.get({ action: "check", code }); } catch (e) {}
+      let r = null; try { r = await srv.get({ action: "check", code, app: APPKEY }); } catch (e) {}
       busy = false; $("#go").textContent = "동의하고 진단 시작하기";
       if (!r || !r.ok) { err.textContent = errText(r); if (r) { pins.forEach(p => p.value = ""); pins[0].focus(); } return; }
       session = { id: r.session.id, name: r.session.name, date: r.session.date, code };
@@ -1073,7 +1082,7 @@ function viewQuiz() {
       <div class="bw">${blk.map((si, n) => { const s = D.STRENGTHS[si]; return `<div class="bwrow"><div><b>${esc(over ? s.on : s.name)}</b><span>${esc(over ? s.od : s.def)}</span></div><button class="pick best ${a.best === n ? "on" : ""}" data-b="${n}" aria-label="${over ? "가장 자주" : "가장 나다움"}">✓</button><button class="pick worst ${a.worst === n ? "on" : ""}" data-w="${n}" aria-label="${over ? "가장 드묾" : "가장 나답지 않음"}">−</button></div>`; }).join("")}</div></section>`;
   }
   mount(`${topbar(`<button class="btn ghost" id="pause">잠시 멈추기</button>`)}
-    <div class="qhead"><div class="bar"><i style="width:${pct}%"></i></div><div class="qmeta"><span>Part ${part} / 4</span><span>${st.t === "intro" ? "안내" : `${qn} / ${QTOTAL}`} · ${pct}%</span></div></div>
+    <div class="qhead"><div class="bar"><i style="width:${pct}%"></i></div><div class="qmeta"><span>Part ${part} / ${NPARTS}</span><span>${st.t === "intro" ? "안내" : `${qn} / ${QTOTAL}`} · ${pct}%</span></div></div>
     ${body}
     <div class="navq"><button class="btn" id="prev" ${pg.pos === 0 ? "disabled" : ""}>← 이전</button><button class="btn primary" id="next" ${answered(st, ans) ? "" : "disabled"}>${pg.pos === STEPS.length - 1 ? "완료" : st.t === "intro" ? "시작" : "다음 →"}</button></div>`);
   const save = () => { pg.updatedAt = Date.now(); store.set(KP, pg); };
@@ -1106,7 +1115,7 @@ function saveRec(rec) { const l = store.get(KR) || [], k = l.findIndex(x => x.id
 function summaryOf(rec) {
   const r = rec.res;
   return { name: rec.profile.name, org: rec.profile.org, type: D.MVS_TYPES[r.region].name + ` (${r.mvs.B}/${r.mvs.R}/${r.mvs.G})`, cs: r.seq.code,
-    strengths: r.str.order.slice(0, 3).map(i => D.STRENGTHS[i].name).join(", "), overdone: r.ovr.order.slice(0, 3).map(i => D.STRENGTHS[i].on).join(", "),
+    strengths: r.str ? r.str.order.slice(0, 3).map(i => D.STRENGTHS[i].name).join(", ") : "", overdone: r.ovr ? r.ovr.order.slice(0, 3).map(i => D.STRENGTHS[i].on).join(", ") : "",
     quality: r.quality.level, fit: rec.fit || "", official: rec.official ? D.MVS_TYPES[rec.official].name : "" };
 }
 const codeOf = rec => E.encode(rec.ans, rec.profile, rec.official, { fit: rec.fit || 0, sec: rec.dur ? rec.dur.median : 0 });
@@ -1188,14 +1197,15 @@ function qualityBox(rec, pdf) {
 }
 
 function secSummary(rec, pdf) {
-  const r = rec.res, T = D.MVS_TYPES[r.region], top = r.str.order.slice(0, 3).map(i => D.STRENGTHS[i]), otop = r.ovr.order.slice(0, 3).map(i => D.STRENGTHS[i]);
+  const r = rec.res, T = D.MVS_TYPES[r.region], top = r.str ? r.str.order.slice(0, 3).map(i => D.STRENGTHS[i]) : null, otop = r.ovr ? r.ovr.order.slice(0, 3).map(i => D.STRENGTHS[i]) : null;
   const svg = triSVG(r);
   return `<div class="hero"><div>${pdf ? svgImg(svg) : svg}<div class="legend" style="justify-content:center"><span>● 동기 위치(순조로울 때)</span><span>➜ 갈등 시 이동 방향</span></div></div>
     <div><div class="kpis">
       <div class="kpi"><small>동기가치체계</small><b>${T.name}</b><span class="tiny">${T.alias}</span></div>
       <div class="kpi"><small>갈등 순서</small><b>${esc(r.seq.code)}</b><span class="tiny">1단계 ${esc(r.seq.first.replace(/[\[\]]/g, "").split("").map(c => D.CONFLICT_KOR[c]).join("·"))}</span></div>
-      <div class="kpi"><small>상위 강점</small><b style="font-size:16px">${top.map(s => esc(s.name)).join(" · ")}</b></div>
-      <div class="kpi"><small>상위 과용 강점</small><b style="font-size:16px">${otop.map(s => esc(s.on)).join(" · ")}</b></div>
+      ${top ? `<div class="kpi"><small>상위 강점</small><b style="font-size:16px">${top.map(s => esc(s.name)).join(" · ")}</b></div>
+      <div class="kpi"><small>상위 과용 강점</small><b style="font-size:16px">${otop.map(s => esc(s.on)).join(" · ")}</b></div>` : `<div class="kpi"><small>갈등 시 변화 크기</small><b>${r.arrow.label}</b><span class="tiny">이동 거리 ${r.arrow.len.toFixed(1)}점</span></div>
+      <div class="kpi"><small>응답 신뢰도</small><b>${r.quality.level}</b><span class="tiny">${r.quality.nbad ? "주의 신호 " + r.quality.nbad + "개" : "주의 신호 없음"}</span></div>`}
     </div>${bars(r.mvs, "순조로울 때 동기 점수")}${bars(r.cs, "갈등이 있을 때 점수")}
     <p class="tiny">상황 변화에 따른 동기 이동 거리 ${r.arrow.len.toFixed(1)}점 · 변화 크기 <b>${r.arrow.label}</b></p></div></div>
     <p style="margin-top:10px">${esc(T.summary)}</p>${qualityBox(rec, pdf)}
@@ -1254,6 +1264,7 @@ function secComm(rec, pdf) {
     <h3>나의 실천 계획</h3><div class="box"><p class="small" style="margin:0 0 6px">이번 주에 시도할 행동 한 가지:</p>${pdf ? `<div style="border-bottom:1px solid #c9cfdb;height:26px"></div><div style="border-bottom:1px solid #c9cfdb;height:26px"></div>` : `<textarea class="input" id="plan" rows="3" placeholder="예) 회의에서 결론을 말하기 전에 팀원의 의견을 먼저 묻는다."></textarea>`}</div>`;
 }
 const SECS = [["sum", "결과 요약", secSummary], ["mvs", "동기가치체계", secMVS], ["cs", "갈등 순서", secCS], ["str", "강점 초상화", secStr], ["ovr", "과용 강점 초상화", secOvr], ["com", "소통 가이드", secComm]];
+const secsOf = rec => SECS.filter(x => (rec.res && rec.res.str) || (x[0] !== "str" && x[0] !== "ovr"));
 
 /* ================= 화면: 결과 ================= */
 function viewResult(rec, opt) {
@@ -1262,11 +1273,11 @@ function viewResult(rec, opt) {
   const p = rec.profile;
   if (opt.back) rec.readonly = true;
   mount(`${topbar(opt.back ? `<button class="btn ghost" id="home">← 대시보드</button>` : `<button class="btn ghost" id="home">처음</button>`)}
-    <nav class="secnav">${SECS.map(([id, t]) => `<a href="#${id}">${t}</a>`).join("")}</nav>
-    <section class="glass"><span class="chip">${esc(p.date)} 진단</span><h1 style="margin-top:10px">${esc(p.name)}님의 업무성향 결과</h1><p class="sub">${esc(p.org || "")}</p>
+    <nav class="secnav">${secsOf(rec).map(([id, t]) => `<a href="#${id}">${t}</a>`).join("")}</nav>
+    <section class="glass"><span class="chip">${esc(p.date)} 진단</span><h1 style="margin-top:10px">${esc(p.name)}님의 ${LITE ? "동기·갈등" : "업무성향"} 결과</h1><p class="sub">${esc(p.org || "")}</p>
       ${opt.back ? `<p class="tiny">강사용 보기 · 참가자 결과지</p>` : `<p id="sst">${sendState(rec)}</p>`}
       <div class="row" style="margin-top:8px"><button class="btn primary" id="pdf">PDF 다운로드</button>${opt.back || rec.sent || !rec.consent ? "" : `<button class="btn" id="code">강사 제출용 결과 코드</button>`}</div></section>
-    ${SECS.map(([id, t, fn]) => `<section class="glass" id="${id}"><h2>${t}</h2>${fn(rec, false)}</section>`).join("")}
+    ${secsOf(rec).map(([id, t, fn]) => `<section class="glass" id="${id}"><h2>${t}</h2>${fn(rec, false)}</section>`).join("")}
     ${opt.back ? "" : `<div class="row"><button class="btn" id="home2">처음 화면으로</button><button class="btn" id="hist">저장된 결과 목록</button></div>`}${foot()}`);
   bindFoot();
   document.querySelectorAll(".secnav a").forEach(a => a.onclick = e => { e.preventDefault(); const el = document.getElementById(a.getAttribute("href").slice(1)); el && el.scrollIntoView({ behavior: "smooth" }); });
@@ -1320,7 +1331,7 @@ async function makePDF(rec) {
   } catch (e) { busy = false; toast("PDF 도구를 불러오지 못했습니다. 인터넷 연결을 확인해 주세요."); return; }
   const p = rec.profile, stage = document.createElement("div"); stage.id = "pdfstage";
   const ft = n => `<div class="pfoot"><span>${esc(CF.APP_NAME)} · ${esc(p.name)} · ${esc(p.date)}</span><span>${esc(CF.ORG)} · ${n}</span></div>`;
-  stage.innerHTML = SECS.map(([id, t, fn], n) => `<div class="pp">${n === 0 ? `<div class="cover"><div class="sub">${esc(CF.APP_SUB)}</div><h1>${esc(p.name)}님의 업무성향 결과</h1><div class="sub">${esc(p.org || "")} · 진단일 ${esc(p.date)}</div></div>` : ""}<h2>${t}</h2>${fn(rec, true)}</div>`).join("");
+  stage.innerHTML = secsOf(rec).map(([id, t, fn], n) => `<div class="pp">${n === 0 ? `<div class="cover"><div class="sub">${esc(CF.APP_SUB)}</div><h1>${esc(p.name)}님의 ${LITE ? "동기·갈등" : "업무성향"} 결과</h1><div class="sub">${esc(p.org || "")} · 진단일 ${esc(p.date)}</div></div>` : ""}<h2>${t}</h2>${fn(rec, true)}</div>`).join("");
   document.body.appendChild(stage);
   try {
     if (document.fonts && document.fonts.ready) await document.fonts.ready;
@@ -1340,7 +1351,7 @@ async function makePDF(rec) {
       }
     }
     const blob = pdf.output("blob");
-    await saveFile(`업무성향진단_${p.name}_${p.date}.pdf`, blob, "application/pdf");
+    await saveFile(`${LITE ? "동기갈등진단" : "업무성향진단"}_${p.name}_${p.date}.pdf`, blob, "application/pdf");
   } catch (e) { console.error(e); toast("PDF를 만들지 못했습니다. 다시 시도해 주세요."); }
   stage.remove(); busy = false;
 }
@@ -1423,7 +1434,7 @@ async function viewAdmin() {
     const name = $("#sn").value.trim() || "교육 세션", date = $("#sd").value, code = $("#sc").value.trim(), se = $("#se");
     if (!/^\d{4}$/.test(code)) { se.textContent = "비밀번호 숫자 4자리를 입력하거나 ‘자동’을 누르세요."; return; }
     $("#mk").disabled = true; se.textContent = "";
-    let r = null; try { r = await srv.post({ action: "newSession", key: srv.key(), name, date, code }); } catch (e) {}
+    let r = null; try { r = await srv.post({ action: "newSession", key: srv.key(), name, date, code, app: APPKEY }); } catch (e) {}
     $("#mk").disabled = false;
     if (!r || !r.ok) { se.textContent = errText(r); return; }
     toast("세션을 만들었습니다."); $("#sn").value = ""; $("#sc").value = ""; loadSessions(); bigCode(r.code, `${name} · 진단 비밀번호`);
@@ -1434,10 +1445,13 @@ async function loadSessions() {
   const box = $("#slist"); if (!box) return;
   let r = null; try { r = await srv.get({ action: "sessions", key: srv.key() }); } catch (e) {}
   if (!r || !r.ok) { box.innerHTML = `<p class="err" style="text-align:left">${esc(errText(r))}</p>`; return; }
-  if (!r.sessions.length) { box.innerHTML = `<p class="sub">아직 만든 세션이 없습니다. 위에서 첫 세션을 만들어 보세요.</p>`; return; }
+  const others = r.sessions.filter(s => (s.app || "full") !== APPKEY).length;
+  r.sessions = r.sessions.filter(s => (s.app || "full") === APPKEY);
+  const otherNote = others ? `<p class="tiny" style="margin-top:10px">${LITE ? "통합 진단(동기·갈등·강점)" : "동기·갈등 진단(MVS·CS)"} 세션 ${others}개는 해당 앱의 강사용 대시보드에서 관리합니다.</p>` : "";
+  if (!r.sessions.length) { box.innerHTML = `<p class="sub">아직 만든 세션이 없습니다. 위에서 첫 세션을 만들어 보세요.</p>${otherNote}`; return; }
   box.innerHTML = `<div class="hist">${r.sessions.map(s => `<div class="box sess"><div class="sess-main"><div><b>${esc(s.name)}</b> <span class="chip ${s.status === "open" ? "ok" : ""}">${s.status === "open" ? "진행 중" : "마감"}</span><br><span class="tiny">${esc(s.date)} · 참가자 ${s.count}명</span></div>
       <button class="sess-code" data-big="${esc(s.code)}" data-name="${esc(s.name)}" title="크게 보기">${esc(s.code)}</button></div>
-      <div class="row" style="margin-top:10px"><button class="btn primary" data-dash="${esc(s.id)}">대시보드</button><button class="btn" data-pw="${esc(s.id)}">비밀번호 변경</button><button class="btn ghost" data-st="${esc(s.id)}" data-to="${s.status === "open" ? "closed" : "open"}">${s.status === "open" ? "마감하기" : "다시 열기"}</button></div></div>`).join("")}</div>`;
+      <div class="row" style="margin-top:10px"><button class="btn primary" data-dash="${esc(s.id)}">대시보드</button><button class="btn" data-pw="${esc(s.id)}">비밀번호 변경</button><button class="btn ghost" data-st="${esc(s.id)}" data-to="${s.status === "open" ? "closed" : "open"}">${s.status === "open" ? "마감하기" : "다시 열기"}</button></div></div>`).join("")}</div>${otherNote}`;
   const byId = id => r.sessions.find(s => s.id === id);
   box.querySelectorAll("[data-big]").forEach(b => b.onclick = () => bigCode(b.dataset.big, `${b.dataset.name} · 진단 비밀번호`));
   box.querySelectorAll("[data-dash]").forEach(b => b.onclick = () => { const s = byId(b.dataset.dash); viewDashboard({ title: s.name, sub: `${s.date} · 비밀번호 ${s.code}`, session: s }); });
@@ -1464,7 +1478,7 @@ function shareBox() {
     const f = e.target.files[0]; if (!f) return; const t = await f.text();
     if (!/SERVER_URL:\s*"[^"]*"/.test(t)) { toast("업무성향진단 앱 파일이 아닙니다."); return; }
     const out = t.replace(/SERVER_URL:\s*"[^"]*"/, `SERVER_URL: "${url.replace(/"/g, "")}"`);
-    saveFile("2027_업무성향진단_참가자용.html", out, "text/html");
+    saveFile(LITE ? "2027_동기갈등진단_참가자용.html" : "2027_업무성향진단_참가자용.html", out, "text/html");
   };
 }
 function serverConfig() {
@@ -1540,8 +1554,10 @@ function dashBody(rows, st) {
   const top = types.slice().sort((x, y) => cnt[y] - cnt[x])[0];
   const q = { 양호: 0, 보통: 0, 주의: 0 }; rows.forEach(r => q[r.res.quality.level]++);
   const fits = rows.filter(r => r.fit).map(r => +r.fit), fitAvg = fits.length ? fits.reduce((x, y) => x + y, 0) / fits.length : 0;
-  const avgRank = D.STRENGTHS.map((s, i) => ({ i, v: rows.reduce((t, r) => t + r.res.str.rank[i], 0) / n })).sort((x, y) => x.v - y.v);
-  const avgOvr = D.STRENGTHS.map((s, i) => ({ i, v: rows.reduce((t, r) => t + r.res.ovr.rank[i], 0) / n })).sort((x, y) => x.v - y.v);
+  const sRows = rows.filter(r => r.res.str && r.res.ovr), hasS = sRows.length > 0, ns = sRows.length;
+  const avgRank = hasS ? D.STRENGTHS.map((s, i) => ({ i, v: sRows.reduce((t, r) => t + r.res.str.rank[i], 0) / ns })).sort((x, y) => x.v - y.v) : [];
+  const avgOvr = hasS ? D.STRENGTHS.map((s, i) => ({ i, v: sRows.reduce((t, r) => t + r.res.ovr.rank[i], 0) / ns })).sort((x, y) => x.v - y.v) : [];
+  const arrows = { 큼: 0, 보통: 0, 작음: 0 }; rows.forEach(r => arrows[r.res.arrow.label]++);
   const mean = c => rows.reduce((t, r) => t + r.res.mvs.exact[c], 0) / n;
   const bar = (label, v, color, max) => `<div class="sb" style="grid-template-columns:96px 1fr 44px"><span class="small">${label}</span><span class="t"><i style="width:${max ? v / max * 100 : 0}%;background:${color}"></i></span><b>${v}명</b></div>`;
   const maxT = Math.max(...types.map(k => cnt[k]), 1), max1 = Math.max(...Object.values(cs1), 1);
@@ -1562,16 +1578,16 @@ function dashBody(rows, st) {
     <div>${types.map(k => bar(`<span class="typebadge mini" style="background:${colorOf(k)}">${D.MVS_TYPES[k].name}</span>`, cnt[k], colorOf(k), maxT)).join("")}<p class="tiny" style="margin-top:8px">점 하나가 참가자 한 명입니다. 점에 마우스를 올리면 이름과 점수가 보입니다.</p></div></div></section>
   <section class="glass"><h2>갈등 상황의 첫 반응</h2><div class="cols"><div><h4 class="small sub" style="margin:0 0 6px">갈등 1단계</h4>${Object.entries(cs1).sort((x, y) => y[1] - x[1]).map(([k, v]) => bar(esc(k) + " " + k.replace(/[\[\]]/g, "").split("").map(c => D.CONFLICT_KOR[c]).join("·"), v, COL[k.length === 1 ? k : "H"], max1)).join("")}</div>
     <div><h4 class="small sub" style="margin:0 0 6px">갈등 순서 (상위 6)</h4><ol class="small" style="padding-left:20px;margin:0">${Object.entries(csAll).sort((x, y) => y[1] - x[1]).slice(0, 6).map(([k, v]) => `<li><b>${esc(k)}</b> ${v}명</li>`).join("")}</ol></div></div></section>
-  <section class="glass"><h2>팀 강점 지도</h2><div class="cols">
+  ${hasS ? `<section class="glass"><h2>팀 강점 지도</h2><div class="cols">
     <div class="box"><h4>팀이 많이 쓰는 강점</h4><ol class="small" style="padding-left:20px;margin:0">${avgRank.slice(0, 5).map(x => `<li><span style="color:${COL[D.STRENGTHS[x.i].g]}">●</span> ${esc(D.STRENGTHS[x.i].name)} <span class="tiny">평균 ${x.v.toFixed(1)}위</span></li>`).join("")}</ol></div>
     <div class="box"><h4>팀에 부족한 강점</h4><ol class="small" style="padding-left:20px;margin:0">${avgRank.slice(-5).reverse().map(x => `<li><span style="color:${COL[D.STRENGTHS[x.i].g]}">●</span> ${esc(D.STRENGTHS[x.i].name)} <span class="tiny">평균 ${x.v.toFixed(1)}위</span></li>`).join("")}</ol></div>
-    <div class="box"><h4>팀이 주의할 과용 강점</h4><ol class="small" style="padding-left:20px;margin:0">${avgOvr.slice(0, 5).map(x => `<li>${esc(D.STRENGTHS[x.i].on)} <span class="tiny">← ${esc(D.STRENGTHS[x.i].name)}</span></li>`).join("")}</ol></div></div></section>
-  <section class="glass"><h2>참가자 목록</h2><p class="tiny">이름을 누르면 참가자의 결과지를 볼 수 있습니다.</p><div class="scroll"><table class="table"><thead><tr><th>이름</th><th>동기 유형</th><th>갈등 순서</th><th>상위 강점</th><th>응답 신뢰도</th></tr></thead><tbody>
-    ${sorted.map(r => `<tr><td><button class="link" data-who="${rows.indexOf(r)}" style="padding:0;font-size:15px;color:inherit"><b>${esc(r.profile.name)}</b></button><br><span class="tiny">${esc(r.profile.org || "")}</span></td><td><span class="typebadge mini" style="background:${colorOf(r.res.region)}">${D.MVS_TYPES[r.res.region].name}</span><br><span class="tiny">${r.res.mvs.B}/${r.res.mvs.R}/${r.res.mvs.G}</span></td><td>${esc(r.res.seq.code)}</td><td class="small">${r.res.str.order.slice(0, 3).map(i => esc(D.STRENGTHS[i].name)).join(", ")}</td><td class="small" style="color:${r.res.quality.level === "주의" ? "var(--R)" : r.res.quality.level === "보통" ? "#c98a12" : "var(--G)"}">${r.res.quality.level}</td></tr>`).join("")}
+    <div class="box"><h4>팀이 주의할 과용 강점</h4><ol class="small" style="padding-left:20px;margin:0">${avgOvr.slice(0, 5).map(x => `<li>${esc(D.STRENGTHS[x.i].on)} <span class="tiny">← ${esc(D.STRENGTHS[x.i].name)}</span></li>`).join("")}</ol></div></div></section>` : `<section class="glass"><h2>갈등 시 변화 크기</h2><p class="tiny" style="margin-top:0">순조로울 때와 갈등이 있을 때의 동기 위치가 얼마나 떨어져 있는지(화살표 길이)를 나눈 분포입니다. ‘큼’인 사람은 갈등이 생기면 주변이 알아챌 만큼 모습이 달라집니다.</p>${["큼", "보통", "작음"].map(k => bar(k, arrows[k], k === "큼" ? COL.R : k === "보통" ? "#c98a12" : COL.G, Math.max(...Object.values(arrows), 1))).join("")}</section>`}
+  <section class="glass"><h2>참가자 목록</h2><p class="tiny">이름을 누르면 참가자의 결과지를 볼 수 있습니다.</p><div class="scroll"><table class="table"><thead><tr><th>이름</th><th>동기 유형</th><th>갈등 순서</th><th>${hasS ? "상위 강점" : "변화 크기"}</th><th>응답 신뢰도</th></tr></thead><tbody>
+    ${sorted.map(r => `<tr><td><button class="link" data-who="${rows.indexOf(r)}" style="padding:0;font-size:15px;color:inherit"><b>${esc(r.profile.name)}</b></button><br><span class="tiny">${esc(r.profile.org || "")}</span></td><td><span class="typebadge mini" style="background:${colorOf(r.res.region)}">${D.MVS_TYPES[r.res.region].name}</span><br><span class="tiny">${r.res.mvs.B}/${r.res.mvs.R}/${r.res.mvs.G}</span></td><td>${esc(r.res.seq.code)}</td><td class="small">${r.res.str ? r.res.str.order.slice(0, 3).map(i => esc(D.STRENGTHS[i].name)).join(", ") : r.res.arrow.label + ` <span class="tiny">${r.res.arrow.len.toFixed(0)}점</span>`}</td><td class="small" style="color:${r.res.quality.level === "주의" ? "var(--R)" : r.res.quality.level === "보통" ? "#c98a12" : "var(--G)"}">${r.res.quality.level}</td></tr>`).join("")}
   </tbody></table></div></section>
   <section class="glass"><details><summary style="cursor:pointer;font-weight:700">신뢰도·타당도 점검 (강사용)</summary>
     <label class="small" style="display:flex;gap:8px;align-items:center;margin:12px 0"><input type="checkbox" id="excl" ${st.excl ? "checked" : ""} style="width:20px;height:20px"> 응답 신뢰도 ‘주의’ 응답 제외</label>
-    <p class="tiny">${use.length}명 기준${use.length < 30 ? " · 30명 미만은 참고용" : ""} · 기준: 강점·과용 ≥ .70, 동기·갈등 ≥ .60</p>
+    <p class="tiny">${use.length}명 기준${use.length < 30 ? " · 30명 미만은 참고용" : ""} · 기준: ${hasS ? "강점·과용 ≥ .70, " : ""}동기·갈등 ≥ .60</p>
     ${rel.length ? `<div class="scroll"><table class="table"><thead><tr><th>척도</th><th class="num">문항</th><th class="num">α</th></tr></thead><tbody>${rel.map(x => `<tr><td>${x.k}</td><td class="num">${x.items}</td><td class="num"><b>${isNaN(x.a) ? "–" : x.a.toFixed(2)}</b></td></tr>`).join("")}</tbody></table></div>` : `<p class="small">3명 이상 모이면 계산합니다.</p>`}
     <p class="small">응답 신뢰도: 양호 ${q.양호} · 보통 ${q.보통} · 주의 ${q.주의}명${off.length ? ` · 공식 진단과 유형 일치 ${hit}/${off.length}명(${pct(hit, off.length)}%)` : ""}</p></details></section>`;
 }
@@ -1605,10 +1621,11 @@ function viewDashboard(cfg) {
     dashTimer = setInterval(load, 15000);
   }
   $("#csv").onclick = () => {
-    const head = ["이름", "소속", "진단일", "동기유형", "BLUE%", "RED%", "GREEN%", "판정근거", "갈등순서", "갈등BLUE%", "갈등RED%", "갈등GREEN%", "강점1", "강점2", "강점3", "과용1", "과용2", "과용3", "응답신뢰도", "주의지표", "결과공감도", "공식MVS"];
-    const lines = st.rows.map(d => { const r = d.res; return [d.profile.name, d.profile.org, d.profile.date, D.MVS_TYPES[r.region].name, r.mvs.exact.B.toFixed(1), r.mvs.exact.R.toFixed(1), r.mvs.exact.G.toFixed(1), r.rule, r.seq.code, r.cs.exact.B.toFixed(1), r.cs.exact.R.toFixed(1), r.cs.exact.G.toFixed(1), ...r.str.order.slice(0, 3).map(i => D.STRENGTHS[i].name), ...r.ovr.order.slice(0, 3).map(i => D.STRENGTHS[i].on), r.quality.level, r.quality.ind.filter(x => x.bad).map(x => x.label).join("/"), d.fit || "", d.official ? D.MVS_TYPES[d.official].name : ""]; });
+    const withS = st.rows.some(d => d.res.str);
+    const head = ["이름", "소속", "진단일", "동기유형", "BLUE%", "RED%", "GREEN%", "판정근거", "갈등순서", "갈등BLUE%", "갈등RED%", "갈등GREEN%", "변화크기", ...(withS ? ["강점1", "강점2", "강점3", "과용1", "과용2", "과용3"] : []), "응답신뢰도", "주의지표", "결과공감도", "공식MVS"];
+    const lines = st.rows.map(d => { const r = d.res; return [d.profile.name, d.profile.org, d.profile.date, D.MVS_TYPES[r.region].name, r.mvs.exact.B.toFixed(1), r.mvs.exact.R.toFixed(1), r.mvs.exact.G.toFixed(1), r.rule, r.seq.code, r.cs.exact.B.toFixed(1), r.cs.exact.R.toFixed(1), r.cs.exact.G.toFixed(1), r.arrow.label, ...(withS ? (r.str ? [...r.str.order.slice(0, 3).map(i => D.STRENGTHS[i].name), ...r.ovr.order.slice(0, 3).map(i => D.STRENGTHS[i].on)] : ["", "", "", "", "", ""]) : []), r.quality.level, r.quality.ind.filter(x => x.bad).map(x => x.label).join("/"), d.fit || "", d.official ? D.MVS_TYPES[d.official].name : ""]; });
     const csv = "﻿" + [head, ...lines].map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(",")).join("\r\n");
-    saveFile(`업무성향진단_${cfg.title}_${E.kstDate()}.csv`, csv, "text/csv");
+    saveFile(`${LITE ? "동기갈등진단" : "업무성향진단"}_${cfg.title}_${E.kstDate()}.csv`, csv, "text/csv");
   };
   load();
 }
