@@ -170,6 +170,8 @@ p{margin:0 0 10px}.sub{color:var(--sub)}.small{font-size:14px}.tiny{font-size:13
 .row.tight{flex:0 0 auto;gap:8px}.row.tight>.btn{flex:0 0 auto;min-height:44px;padding:0 16px}
 .typebadge{white-space:nowrap}
 .wide .hero{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr)}
+.daycode{display:flex;flex-direction:column;align-items:center;gap:4px;width:100%;margin-top:14px;padding:22px 12px;border-radius:22px;border:1px solid var(--hair);background:var(--glass);color:inherit;font:inherit;cursor:pointer;box-shadow:0 10px 30px rgba(30,40,80,.08)}
+.daycode b{font-size:clamp(52px,16vw,84px);letter-spacing:.18em;line-height:1.1;padding-left:.18em;color:var(--ink,#1d2433)}
 
 </style>
 </head>
@@ -799,6 +801,7 @@ const ENGINE = (function () {
   function kstDate(d) { const t = new Date((d || new Date()).getTime() + 9 * 3600 * 1000); return t.toISOString().slice(0, 10); }
   function mix(h) { h ^= h >>> 16; h = Math.imul(h, 0x85ebca6b) >>> 0; h ^= h >>> 13; h = Math.imul(h, 0xc2b2ae35) >>> 0; h ^= h >>> 16; return h >>> 0; }
   function sessionCode(date, slot) { return String(mix(fnv(slot + "#" + C.SECRET + "|" + date + "|" + slot) ^ 0x9e3779b9) % 10000).padStart(4, "0"); }
+  function dailyCode(day) { return sessionCode(day || kstDate(), "D"); } // 동기·갈등 앱: 날짜별 비밀번호 1개 (서버 Code.gs와 같은 계산)
   function todayCodes(d) { const day = kstDate(d); return Array.from({ length: C.SLOTS }, (_, i) => ({ slot: i + 1, code: sessionCode(day, i + 1) })); }
   function codesFor(day) { return Array.from({ length: C.SLOTS }, (_, i) => ({ slot: i + 1, code: sessionCode(day, i + 1) })); }
   function checkCode(input, d) { const v = String(input).trim(); return (C.CUSTOM_CODES || []).includes(v) || todayCodes(d).some(x => x.code === v); }
@@ -848,7 +851,7 @@ const ENGINE = (function () {
     return out;
   }
 
-  return { D, COLS, QC, mvsJudge, nearBoundary, quality, codesFor, MVS_ORDER, CS_ORDER, STR_ORDER, OVR_ORDER, BLOCKS, GROUPS, triScore, mvsRegion, csSequence, arrowLen, arrowLabel, rankStrengths, whyKey, compute, kstDate, sessionCode, todayCodes, checkCode, encode, decode, alpha, corr, variance, scaleMatrices, shuffled, rng, fnv };
+  return { D, COLS, QC, mvsJudge, nearBoundary, quality, codesFor, MVS_ORDER, CS_ORDER, STR_ORDER, OVR_ORDER, BLOCKS, GROUPS, triScore, mvsRegion, csSequence, arrowLen, arrowLabel, rankStrengths, whyKey, compute, kstDate, sessionCode, dailyCode, todayCodes, checkCode, encode, decode, alpha, corr, variance, scaleMatrices, shuffled, rng, fnv };
 })();
 if (typeof module !== "undefined") module.exports = ENGINE;
 
@@ -887,7 +890,14 @@ const srv = {
   get(p) { return this.call("GET", p); }, post(p) { return this.call("POST", p); },
   key() { const a = store.get(KA); return (a && a.key) || ""; }
 };
-try { if (location.hash.indexOf("#s=") === 0) { const u = decodeURIComponent(location.hash.slice(3)); if (/^(https:\/\/|http:\/\/(localhost|127\.0\.0\.1))/.test(u)) store.set(KS, { url: u }); history.replaceState(null, "", location.pathname + location.search); } } catch (e) {}
+try { // #s=<서버 URL>(참가자 링크) · #k=<강사 키>(강사 전용 링크: 한 번 열면 이 기기에 저장)
+  if (/^#[sk]=/.test(location.hash)) {
+    const hp = new URLSearchParams(location.hash.slice(1)), u = hp.get("s"), k = hp.get("k");
+    if (u && /^(https:\/\/|http:\/\/(localhost|127\.0\.0\.1))/.test(u)) store.set(KS, { url: u });
+    if (k && /^[\w-]{6,64}$/.test(k)) { store.set(KA, { key: k }); setTimeout(() => toast("강사용 대시보드가 서버에 연결되었습니다."), 600); }
+    history.replaceState(null, "", location.pathname + location.search);
+  }
+} catch (e) {}
 const ERRMSG = { invalid_code: "비밀번호가 맞지 않거나 마감된 세션입니다. 강사님께 확인해 주세요.", session_closed: "강사님이 세션을 마감했습니다.", no_consent: "동의하지 않은 결과는 보낼 수 없습니다.", auth: "강사 키가 맞지 않습니다.", code_in_use: "진행 중인 다른 세션이 이미 이 비밀번호를 쓰고 있습니다.", code_format: "비밀번호는 숫자 4자리입니다.", not_found: "세션을 찾을 수 없습니다.", wrong_app: "이 비밀번호는 다른 진단 앱의 세션입니다. 강사님이 안내한 주소(QR)로 접속했는지 확인해 주세요." };
 const errText = (r, e) => r && r.error ? (ERRMSG[r.error] || "오류: " + r.error) : "서버에 연결할 수 없습니다. 인터넷 연결이나 서버 주소를 확인해 주세요." + (e ? "" : "");
 
@@ -932,6 +942,7 @@ STEPS.push({ t: "intro", part: 2 }); D.CS_ITEMS.forEach((_, i) => STEPS.push({ t
 if (!LITE) { STEPS.push({ t: "intro", part: 3 }); E.STR_ORDER.forEach(i => STEPS.push({ t: "lik", k: "sl", i })); E.BLOCKS.forEach((_, b) => STEPS.push({ t: "bw", k: "sbw", b }));
 STEPS.push({ t: "intro", part: 4 }); E.OVR_ORDER.forEach(i => STEPS.push({ t: "lik", k: "ol", i })); E.BLOCKS.forEach((_, b) => STEPS.push({ t: "bw", k: "obw", b })); }
 const NPARTS = LITE ? 2 : 4;
+const codeOk = c => LITE ? (c === E.dailyCode() || (CF.CUSTOM_CODES || []).includes(c)) : E.checkCode(c);
 const QTOTAL = STEPS.filter(s => s.t !== "intro").length;
 const PARTS = {
   1: { title: "Part 1. 동기가치체계", sub: "일이 순조롭게 진행될 때", color: "linear-gradient(90deg,#2E7BD6,#D7344E,#1E9A6B)",
@@ -1030,15 +1041,17 @@ function viewStart() {
     if (code.length < 4) { err.textContent = "비밀번호 4자리를 모두 입력해 주세요."; pins[code.length].focus(); return; }
     if (consent && !$("#agree").checked) { err.textContent = "동의 항목에 체크해 주세요. 동의하지 않으려면 아래 ‘개인용으로만 진단하기’를 누르세요."; return; }
     let session = null;
+    if (LITE && !codeOk(code)) { err.textContent = "비밀번호가 맞지 않습니다. 강사님이 알려 준 오늘의 비밀번호를 확인해 주세요."; pins.forEach(p => p.value = ""); pins[0].focus(); return; }
     if (online) {
       busy = true; err.textContent = ""; $("#go").textContent = "비밀번호 확인 중…";
       let r = null; try { r = await srv.get({ action: "check", code, app: APPKEY }); } catch (e) {}
       busy = false; $("#go").textContent = "동의하고 진단 시작하기";
-      if (!r || !r.ok) { err.textContent = errText(r); if (r) { pins.forEach(p => p.value = ""); pins[0].focus(); } return; }
-      session = { id: r.session.id, name: r.session.name, date: r.session.date, code };
-    } else if (!E.checkCode(code)) { err.textContent = "비밀번호가 맞지 않습니다. 강사님께 확인해 주세요."; pins.forEach(p => p.value = ""); pins[0].focus(); return; }
+      if (LITE && !r) session = { id: "", name: `${E.kstDate()} 동기·갈등 진단`, date: E.kstDate(), code }; // 서버 응답이 없으면 제출할 때 다시 연결
+      else if (!r || !r.ok) { err.textContent = errText(r); if (r) { pins.forEach(p => p.value = ""); pins[0].focus(); } return; }
+      else session = { id: r.session.id, name: r.session.name, date: r.session.date, code };
+    } else if (!codeOk(code)) { err.textContent = "비밀번호가 맞지 않습니다. 강사님께 확인해 주세요."; pins.forEach(p => p.value = ""); pins[0].focus(); return; }
     store.set(KP, { v: 2, dur: {}, profile: { name, org, date: E.kstDate() }, session, consent: !!consent, ans: blankAns(), pos: 0, startedAt: Date.now(), updatedAt: Date.now() });
-    if (session) toast(`${session.name} 세션에 입장했습니다.`);
+    if (session) toast(LITE ? "오늘의 진단에 입장했습니다." : `${session.name} 세션에 입장했습니다.`);
     viewQuiz();
   }
   $("#go").onclick = () => go(true);
@@ -1122,6 +1135,10 @@ const codeOf = rec => E.encode(rec.ans, rec.profile, rec.official, { fit: rec.fi
 async function sendRec(rec) { // 동의 + 온라인 세션일 때만
   if (!rec.consent || !rec.session || !srv.on()) return { skip: true };
   let r = null;
+  if (!rec.session.id) { // 입장할 때 서버에 닿지 못한 경우: 지금 오늘의 진단에 연결
+    try { const c = await srv.get({ action: "check", code: rec.session.code, app: APPKEY }); if (c && c.ok) Object.assign(rec.session, { id: c.session.id, name: c.session.name }); else r = c; } catch (e) {}
+    if (!rec.session.id) { rec.sent = false; rec.sendErr = errText(r); saveRec(rec); return r || { ok: false }; }
+  }
   try { r = await srv.post({ action: "submit", code: rec.session.code, sessionId: rec.session.id, consent: true, rid: rec.rid || "", resultCode: codeOf(rec), summary: summaryOf(rec) }); } catch (e) {}
   if (r && r.ok) { rec.rid = r.rid; rec.sent = true; } else { rec.sent = false; rec.sendErr = errText(r); }
   saveRec(rec); return r || { ok: false };
@@ -1129,7 +1146,7 @@ async function sendRec(rec) { // 동의 + 온라인 세션일 때만
 function sendState(rec) {
   if (!rec.consent) return `<span class="chip">개인용 진단 · 강사에게 전달하지 않음</span>`;
   if (!rec.session) return `<span class="chip">동의함 · ‘강사 제출용 결과 코드’로 전달</span>`;
-  return rec.sent ? `<span class="chip ok">✓ ${esc(rec.session.name)} 세션에 제출됨</span>` : `<span class="chip warn">아직 제출되지 않음</span> <button class="link" id="resend">다시 보내기</button>`;
+  return rec.sent ? `<span class="chip ok">✓ ${LITE ? "강사에게 제출됨" : esc(rec.session.name) + " 세션에 제출됨"}</span>` : `<span class="chip warn">아직 제출되지 않음</span> <button class="link" id="resend">다시 보내기</button>`;
 }
 function finish(pg) {
   const dur = durStats(pg), res = E.compute(pg.ans, pg.profile, dur);
@@ -1142,7 +1159,7 @@ function finish(pg) {
       <select class="input" id="off"><option value="">모름 / 해당 없음</option>${Object.keys(D.MVS_TYPES).map(k => `<option value="${k}">${D.MVS_TYPES[k].name}</option>`).join("")}</select>
       <p class="tiny" style="margin-top:6px">진단 문항의 정확도를 검증하는 데에만 쓰이며, 결과에는 영향을 주지 않습니다.</p></div>
     <button class="btn primary block" id="see">결과 보기</button></section>`);
-  const sending = sendRec(rec).then(r => { const el = $("#sendSt"); if (el && !r.skip) el.innerHTML = r.ok ? `<span class="chip ok">✓ ${esc(rec.session.name)} 세션에 제출했습니다</span>` : `<span class="chip warn">${esc(rec.sendErr)}</span><br><span class="tiny">결과 화면에서 다시 보낼 수 있습니다.</span>`; });
+  const sending = sendRec(rec).then(r => { const el = $("#sendSt"); if (el && !r.skip) el.innerHTML = r.ok ? `<span class="chip ok">✓ ${LITE ? "강사에게 결과를 제출했습니다" : esc(rec.session.name) + " 세션에 제출했습니다"}</span>` : `<span class="chip warn">${esc(rec.sendErr)}</span><br><span class="tiny">결과 화면에서 다시 보낼 수 있습니다.</span>`; });
   $("#see").onclick = async () => {
     const v = $("#off").value;
     if (v) { rec.official = v; saveRec(rec); await sending; if (rec.rid) srv.post({ action: "update", sessionId: rec.session.id, rid: rec.rid, official: D.MVS_TYPES[v].name, resultCode: codeOf(rec) }).catch(() => {}); }
@@ -1389,6 +1406,7 @@ function bigCode(code, label) {
 
 async function viewAdmin() {
   stopDash();
+  if (LITE) return viewAdminDaily();
   const online = srv.on() && !!srv.key();
   mount(`${topbar(`<button class="btn ghost" id="home">처음</button>`)}
   <section class="glass"><div class="row" style="justify-content:space-between;align-items:center"><div><h2 style="margin:0">강사용 대시보드</h2>
@@ -1441,6 +1459,60 @@ async function viewAdmin() {
   };
   shareBox(); loadSessions();
 }
+/* 동기·갈등 앱: 날짜별 비밀번호 1개 방식 강사 화면 (세션 만들기 없음) */
+async function viewAdminDaily() {
+  const online = srv.on() && !!srv.key(), today = E.kstDate();
+  const plink = /^https?:/.test(location.protocol) ? location.origin + location.pathname : "";
+  mount(`${topbar(`<button class="btn ghost" id="home">처음</button>`)}
+  <section class="glass"><div class="row" style="justify-content:space-between;align-items:center"><div><h2 style="margin:0">강사용 대시보드</h2>
+    <p class="small sub" style="margin:4px 0 0">${online ? `<span class="chip ok">● 서버 연결됨</span> 참가자 결과가 날짜별로 자동으로 모입니다.` : `<span class="chip warn">● 결과 보기 미연결</span> 비밀번호 안내와 참가자 진단·제출은 지금도 됩니다. 결과를 보려면 이 기기를 한 번 연결하세요.`}</p></div>
+    ${online ? "" : `<button class="btn primary" id="cfg" style="flex:0 0 auto">이 기기 연결하기</button>`}</div></section>
+  <section class="glass"><h2>오늘의 진단 비밀번호</h2><p class="sub small">날짜마다 비밀번호가 하나씩 정해져 있습니다(한국 시간 자정에 바뀜). 교육 당일 이 번호만 알려 주면 됩니다.</p>
+    <div class="row" style="align-items:flex-end"><div class="field" style="flex:1 1 200px;margin:0"><label for="dt">교육 날짜</label><input class="input" type="date" id="dt" value="${today}"></div><button class="btn" id="wk" style="flex:0 0 auto">7일 비밀번호표</button></div>
+    <button class="daycode" id="big" title="크게 보기"><span class="tiny" id="dlabel"></span><b id="dcode"></b><span class="tiny">눌러서 크게 보기</span></button>
+    ${plink ? `<div class="box" style="margin-top:12px"><h4>참가자 접속 주소</h4><div class="code">${esc(plink)}</div><div class="row" style="margin-top:8px"><button class="btn" id="cpl">주소 복사</button></div></div>` : ""}</section>
+  ${online ? `<section class="glass"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">날짜별 결과</h2><div class="row tight"><button class="btn primary" id="todayDash" style="flex:0 0 auto">오늘 결과 보기</button><button class="btn ghost" id="reload" style="flex:0 0 auto">새로고침</button></div></div><div id="slist" style="margin-top:12px"><p class="sub">불러오는 중…</p></div></section>` : ""}
+  <section class="glass"><h2>결과 코드로 대시보드 보기</h2><p class="sub small">서버에 닿지 못한 참가자가 있다면, 결과 화면의 ‘강사 제출용 결과 코드’를 받아 한 줄에 하나씩 붙여 넣으세요.</p>
+    <textarea class="input" id="codes" rows="4" placeholder="EX27M~...~..."></textarea>
+    <div class="row" style="margin-top:10px"><button class="btn primary" id="run">대시보드 열기</button></div><div id="out"></div></section>${foot()}`);
+  bindFoot();
+  $("#home").onclick = viewHome; $("#cfg") && ($("#cfg").onclick = serverConfig);
+  const show = () => { const d = $("#dt").value || today; $("#dcode").textContent = E.dailyCode(d); $("#dlabel").textContent = d === today ? `오늘 (${d})` : d; };
+  $("#dt").onchange = show; show();
+  $("#big").onclick = () => { const d = $("#dt").value || today; bigCode(E.dailyCode(d), `${d} · 동기·갈등 진단 비밀번호`); };
+  $("#wk").onclick = () => {
+    const start = new Date(($("#dt").value || today) + "T00:00:00+09:00"), days = Array.from({ length: 7 }, (_, i) => E.kstDate(new Date(start.getTime() + i * 86400000)));
+    modal(`<h2>7일 비밀번호표</h2><table class="table"><thead><tr><th>날짜</th><th class="num">비밀번호</th></tr></thead><tbody>${days.map(d => `<tr><td>${d}${d === today ? " (오늘)" : ""}</td><td class="num" style="font-size:20px;letter-spacing:.15em"><b>${E.dailyCode(d)}</b></td></tr>`).join("")}</tbody></table><button class="btn primary block" data-x style="margin-top:12px">닫기</button>`, m => m.querySelector("[data-x]").onclick = closeModal);
+  };
+  $("#cpl") && ($("#cpl").onclick = async () => { try { await navigator.clipboard.writeText(plink); toast("복사했습니다."); } catch (e) { toast("주소를 길게 눌러 복사해 주세요."); } });
+  $("#run").onclick = () => {
+    const lines = $("#codes").value.split(/\s*\n\s*/).map(s => s.trim()).filter(Boolean); const bad = [], rows = [];
+    lines.forEach((l, k) => { try { rows.push(fromCode(l)); } catch (e) { bad.push(k + 1); } });
+    if (!rows.length) { $("#out").innerHTML = `<p class="err" style="text-align:left">읽을 수 있는 결과 코드가 없습니다.</p>`; return; }
+    viewDashboard({ title: "결과 코드 분석", sub: `${rows.length}명${bad.length ? ` · 오류 ${bad.length}줄 제외` : ""}`, rows });
+  };
+  if (!online) return;
+  $("#reload").onclick = loadDaily;
+  $("#todayDash").onclick = async () => {
+    let r = null; try { r = await srv.get({ action: "check", code: E.dailyCode(today), app: APPKEY }); } catch (e) {}
+    if (!r || !r.ok) { toast(errText(r)); return; }
+    viewDashboard({ title: `${today} 동기·갈등 진단`, sub: `오늘 · 비밀번호 ${E.dailyCode(today)}`, session: { id: r.session.id, name: r.session.name, date: today, code: E.dailyCode(today) } });
+  };
+  loadDaily();
+}
+async function loadDaily() {
+  const box = $("#slist"); if (!box) return;
+  let r = null; try { r = await srv.get({ action: "sessions", key: srv.key() }); } catch (e) {}
+  if (!r || !r.ok) {
+    box.innerHTML = `<p class="err" style="text-align:left">${esc(errText(r))}</p>${r && r.error === "auth" ? `<button class="btn" id="recfg">이 기기 다시 연결하기</button>` : ""}`;
+    $("#recfg") && ($("#recfg").onclick = serverConfig); return;
+  }
+  const list = r.sessions.filter(s => s.app === APPKEY).sort((a, b) => (b.date || "").localeCompare(a.date || ""));
+  if (!list.length) { box.innerHTML = `<p class="sub">아직 제출된 결과가 없습니다. 참가자가 오늘의 비밀번호로 입장하면 이곳에 날짜별로 쌓입니다.</p>`; return; }
+  box.innerHTML = `<div class="hist">${list.map(s => `<div class="box sess"><div class="sess-main"><div><b>${esc(s.date)}</b> <span class="tiny">${esc(s.name)}</span><br><span class="tiny">참가자 ${s.count}명 · 비밀번호 ${esc(s.code)}</span></div>
+    <button class="btn primary" data-dash="${esc(s.id)}" style="flex:0 0 auto">대시보드</button></div></div>`).join("")}</div>`;
+  box.querySelectorAll("[data-dash]").forEach(b => b.onclick = () => { const s = list.find(x => x.id === b.dataset.dash); viewDashboard({ title: s.name, sub: `${s.date} · 비밀번호 ${s.code}`, session: s }); });
+}
 async function loadSessions() {
   const box = $("#slist"); if (!box) return;
   let r = null; try { r = await srv.get({ action: "sessions", key: srv.key() }); } catch (e) {}
@@ -1483,7 +1555,7 @@ function shareBox() {
 }
 function serverConfig() {
   const cur = store.get(KS) || {}, ak = store.get(KA) || {};
-  modal(`<h2>서버 연결 설정</h2><p class="small sub">구글 Apps Script로 배포한 ‘웹 앱 URL’과, 코드 맨 위에 정한 강사 키(ADMIN_KEY)를 입력하세요.</p>
+  modal(`<h2>${LITE ? "이 기기 연결하기" : "서버 연결 설정"}</h2><p class="small sub">${LITE ? "강사 키를 한 번 입력하면 이 기기에서 결과를 볼 수 있습니다. 강사 전용 링크로 접속했다면 자동으로 연결됩니다." : "구글 Apps Script로 배포한 ‘웹 앱 URL’과, 코드 맨 위에 정한 강사 키(ADMIN_KEY)를 입력하세요."}</p>
     <div class="field"><label for="su">웹 앱 URL</label><input class="input" id="su" value="${esc(cur.url || CF.SERVER_URL || "")}" placeholder="https://script.google.com/macros/s/…/exec"></div>
     <div class="field"><label for="sk">강사 키</label><input class="input" id="sk" type="password" autocomplete="off" value="${esc(ak.key || "")}"></div>
     <div class="err" id="ce"></div>
