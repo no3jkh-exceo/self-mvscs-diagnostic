@@ -169,7 +169,7 @@ p{margin:0 0 10px}.sub{color:var(--sub)}.small{font-size:14px}.tiny{font-size:13
 .wrap.wide{max-width:1120px}
 .row.tight{flex:0 0 auto;gap:8px}.row.tight>.btn{flex:0 0 auto;min-height:44px;padding:0 16px}
 .typebadge{white-space:nowrap}
-.wide .hero{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr)}
+@media(min-width:641px){.wide .hero{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr)}}
 .daycode{display:flex;flex-direction:column;align-items:center;gap:4px;width:100%;margin-top:14px;padding:22px 12px;border-radius:22px;border:1px solid var(--hair);background:var(--glass);color:inherit;font:inherit;cursor:pointer;box-shadow:0 10px 30px rgba(30,40,80,.08)}
 .daycode b{font-size:clamp(52px,16vw,84px);letter-spacing:.18em;line-height:1.1;padding-left:.18em;color:var(--ink,#1d2433)}
 .warnbox{border-color:rgba(214,138,18,.45);background:rgba(255,236,200,.55)}
@@ -178,6 +178,17 @@ p{margin:0 0 10px}.sub{color:var(--sub)}.small{font-size:14px}.tiny{font-size:13
 .csviz .vizh{margin:0 0 8px;font-size:15px}
 .table.shift{margin-top:10px}.table.shift td,.table.shift th{padding:6px 8px}
 .pp .csviz{gap:12px}
+
+/* 강사 대시보드: 휴대폰 */
+.chart.team{max-width:560px}
+.tm{margin-top:12px}.tmrow{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:14px}.tmrow i{font-style:normal;font-weight:700;margin-left:2px}
+.pcards{display:none;gap:8px}
+.pcard{display:block;width:100%;text-align:left;font:inherit;color:inherit;padding:12px 14px;border-radius:16px;border:1px solid var(--hair);background:var(--glass);cursor:pointer}
+.pcard .pc1{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.pcard .pc1 b{font-size:16px}.pcard .pc1 .typebadge{margin-left:auto}
+.pcard .pc2{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:6px;font-size:13.5px;color:var(--sub)}.pcard .pc2 b{color:var(--ink)}.pcard .pcs{flex-basis:100%}
+@media(max-width:640px){.pcards{display:grid}.ptable{display:none}}
+.qrbox{background:#fff;border-radius:16px;padding:12px;max-width:280px;margin:8px auto}.qrbox svg{width:100%;height:auto;display:block}
+@media(max-width:640px){.row.tight{flex-wrap:wrap}.row.tight>.btn{flex:1 1 auto;min-width:0;padding-left:12px;padding-right:12px}}
 
 </style>
 </head>
@@ -896,6 +907,7 @@ const srv = {
   get(p) { return this.call("GET", p); }, post(p) { return this.call("POST", p); },
   key() { const a = store.get(KA); return (a && a.key) || ""; }
 };
+const HASH0 = location.hash; // 카카오톡→외부 브라우저 전환 때 강사 키(#k=)를 함께 넘기기 위해 보관
 try { // #s=<서버 URL>(참가자 링크) · #k=<강사 키>(강사 전용 링크: 한 번 열면 이 기기에 저장)
   if (/^#[sk]=/.test(location.hash)) {
     const hp = new URLSearchParams(location.hash.slice(1)), u = hp.get("s"), k = hp.get("k");
@@ -975,6 +987,23 @@ function resultLink(rec) {
   if (rec.session) { hp.set("sn", rec.session.name || ""); hp.set("sid", rec.session.id || ""); hp.set("sc", rec.session.code || ""); }
   if (rec.sent) hp.set("sent", "1"); if (rec.rid) hp.set("rid", rec.rid); if (!rec.consent) hp.set("nc", "1");
   return location.origin + location.pathname + "#" + hp.toString();
+}
+function adminExtURL() { const k = srv.key(); return location.origin + location.pathname + (k ? "#k=" + encodeURIComponent(k) : ""); }
+function adminInappBanner() {
+  if (!NEED_EXTERNAL) return "";
+  return `<section class="glass"><div class="box warnbox"><b>지금 ${INAPP_NAME} 안의 화면입니다.</b><p class="small" style="margin:6px 0 10px">대시보드는 크롬·삼성 인터넷에서 보는 것이 가장 안정적입니다. 아래 버튼을 누르면 이 기기의 연결 정보를 가지고 이동합니다.</p><button class="btn primary block" id="extadm">크롬·삼성 인터넷에서 열기</button></div></section>`;
+}
+/* 강사 휴대폰 연결용 QR (강사 키 포함 링크) */
+async function phoneConnect() {
+  const link = adminExtURL();
+  let qr = "";
+  try { await loadScript("https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"); const q = window.qrcode(0, "M"); q.addData(link); q.make(); qr = q.createSvgTag({ cellSize: 5, margin: 3, scalable: true }); } catch (e) {}
+  modal(`<h2>휴대폰에서도 대시보드 보기</h2><p class="small">강사님 휴대폰 카메라로 아래 QR을 찍으면, 그 휴대폰이 바로 대시보드에 연결됩니다. <b>참가자에게는 보여 주지 마세요.</b> (결과를 볼 수 있는 강사 키가 들어 있습니다)</p>
+    ${qr ? `<div class="qrbox">${qr}</div>` : `<div class="code">${esc(link)}</div>`}
+    <div class="row" style="margin-top:10px"><button class="btn" id="cplk">링크 복사</button><button class="btn primary" data-x>닫기</button></div>`, m => {
+    m.querySelector("[data-x]").onclick = closeModal;
+    m.querySelector("#cplk").onclick = async () => { try { await navigator.clipboard.writeText(link); toast("복사했습니다. 휴대폰으로 보내 여세요."); } catch (e) { toast("복사하지 못했습니다."); } };
+  });
 }
 function inappBanner(rec) {
   if (!NEED_EXTERNAL) return "";
@@ -1528,7 +1557,8 @@ async function viewAdmin() {
   mount(`${topbar(`<button class="btn ghost" id="home">처음</button>`)}
   <section class="glass"><div class="row" style="justify-content:space-between;align-items:center"><div><h2 style="margin:0">강사용 대시보드</h2>
     <p class="small sub" style="margin:4px 0 0">${online ? `<span class="chip ok">● 서버 연결됨</span> 교육 세션마다 비밀번호를 정하고, 참가자 결과를 실시간으로 봅니다.` : `<span class="chip warn">● 서버 미연결</span> 지금은 오프라인 방식(날짜별 자동 비밀번호 + 결과 코드)으로 작동합니다.`}</p></div>
-    <div class="row tight"><button class="btn" id="cfg">서버 연결 설정</button><button class="btn ghost" id="guide">연결 안내</button></div></div></section>
+    <div class="row tight">${online ? `<button class="btn" id="phone">휴대폰에서도 보기</button>` : ""}<button class="btn" id="cfg">서버 연결 설정</button><button class="btn ghost" id="guide">연결 안내</button></div></div></section>
+  ${adminInappBanner()}
   ${online ? `
   <section class="glass"><h2>새 교육 세션 만들기</h2><p class="sub small">교육할 때마다 세션을 만들고 비밀번호를 정하세요. 진행 중인 세션끼리는 같은 비밀번호를 쓸 수 없습니다.</p>
     <div class="field"><label for="sn">교육명</label><input class="input" id="sn" maxlength="40" placeholder="예) ○○사 팀장 리더십 1차"></div>
@@ -1545,6 +1575,7 @@ async function viewAdmin() {
     <div class="row" style="margin-top:10px"><button class="btn primary" id="run">대시보드 열기</button></div><div id="out"></div></section>${foot()}`);
   bindFoot();
   $("#home").onclick = viewHome; $("#cfg").onclick = serverConfig; $("#guide").onclick = serverGuide;
+  $("#phone") && ($("#phone").onclick = phoneConnect); $("#extadm") && ($("#extadm").onclick = () => openExternal(adminExtURL()));
   $("#run").onclick = () => {
     const lines = $("#codes").value.split(/\s*\n\s*/).map(s => s.trim()).filter(Boolean); const bad = [];
     const rows = []; lines.forEach((l, k) => { try { rows.push(fromCode(l)); } catch (e) { bad.push(k + 1); } });
@@ -1583,7 +1614,9 @@ async function viewAdminDaily() {
   mount(`${topbar(`<button class="btn ghost" id="home">처음</button>`)}
   <section class="glass"><div class="row" style="justify-content:space-between;align-items:center"><div><h2 style="margin:0">강사용 대시보드</h2>
     <p class="small sub" style="margin:4px 0 0">${online ? `<span class="chip ok">● 서버 연결됨</span> 참가자 결과가 날짜별로 자동으로 모입니다.` : `<span class="chip warn">● 결과 보기 미연결</span> 비밀번호 안내와 참가자 진단·제출은 지금도 됩니다. 결과를 보려면 이 기기를 한 번 연결하세요.`}</p></div>
-    ${online ? "" : `<button class="btn primary" id="cfg" style="flex:0 0 auto">이 기기 연결하기</button>`}</div></section>
+    ${online ? `<button class="btn" id="phone" style="flex:0 0 auto">휴대폰에서도 보기</button>` : `<button class="btn primary" id="cfg" style="flex:0 0 auto">이 기기 연결하기</button>`}</div>
+    ${online ? "" : `<p class="tiny" style="margin:10px 0 0">휴대폰을 연결하려면 ① 연결된 PC 대시보드의 ‘휴대폰에서도 보기’ QR을 찍거나, ② 강사 전용 링크를 이 휴대폰의 크롬·삼성 인터넷에서 여세요.</p>`}</section>
+  ${adminInappBanner()}
   <section class="glass"><h2>오늘의 진단 비밀번호</h2><p class="sub small">날짜마다 비밀번호가 하나씩 정해져 있습니다(한국 시간 자정에 바뀜). 교육 당일 이 번호만 알려 주면 됩니다.</p>
     <div class="row" style="align-items:flex-end"><div class="field" style="flex:1 1 200px;margin:0"><label for="dt">교육 날짜</label><input class="input" type="date" id="dt" value="${today}"></div><button class="btn" id="wk" style="flex:0 0 auto">7일 비밀번호표</button></div>
     <button class="daycode" id="big" title="크게 보기"><span class="tiny" id="dlabel"></span><b id="dcode"></b><span class="tiny">눌러서 크게 보기</span></button>
@@ -1594,6 +1627,7 @@ async function viewAdminDaily() {
     <div class="row" style="margin-top:10px"><button class="btn primary" id="run">대시보드 열기</button></div><div id="out"></div></section>${foot()}`);
   bindFoot();
   $("#home").onclick = viewHome; $("#cfg") && ($("#cfg").onclick = serverConfig);
+  $("#phone") && ($("#phone").onclick = phoneConnect); $("#extadm") && ($("#extadm").onclick = () => openExternal(adminExtURL()));
   const show = () => { const d = $("#dt").value || today; $("#dcode").textContent = E.dailyCode(d); $("#dlabel").textContent = d === today ? `오늘 (${d})` : d; };
   $("#dt").onchange = show; show();
   $("#big").onclick = () => { const d = $("#dt").value || today; bigCode(E.dailyCode(d), `${d} · 동기·갈등 진단 비밀번호`); };
@@ -1708,7 +1742,7 @@ function fromCode(code, extra) {
   rec.res = E.compute(rec.ans, rec.profile, rec.dur);
   return Object.assign(rec, extra || {});
 }
-function teamSVG(rows, names) {
+function teamSVG(rows, names, arrows) {
   const W = 420, H = 380, P = { B: [24, 26], R: [396, 26], G: [210, 346] };
   const pt = s => [s.B / 100 * P.B[0] + s.R / 100 * P.R[0] + s.G / 100 * P.G[0], s.B / 100 * P.B[1] + s.R / 100 * P.R[1] + s.G / 100 * P.G[1]];
   const fill = { B: COL.B, R: COL.R, G: COL.G, RB: "#8a5aa6", RG: "#a0782e", BG: "#2a8a9e", H: "#7A7F8C" };
@@ -1719,19 +1753,30 @@ function teamSVG(rows, names) {
     cells += `<polygon points="${P2(i, j)} ${P2(i + 1, j)} ${P2(i, j + 1)}" fill="${c1}" stroke="${c1}" stroke-width=".8"/>`;
     if (i + j < N - 1) { const k2 = E.mvsRegion({ B: (N - i - j - 4 / 3) / N * 100, R: (i + 2 / 3) / N * 100, G: (j + 2 / 3) / N * 100 }), c2 = tint(fill[k2], .16); cells += `<polygon points="${P2(i + 1, j)} ${P2(i + 1, j + 1)} ${P2(i, j + 1)}" fill="${c2}" stroke="${c2}" stroke-width=".8"/>`; }
   }
-  const placed = [], labels = [];
-  const dots = rows.map(r => {
+  const placed = [], labels = [], arr = [];
+  const head = (x0, y0, x1, y1, L, wdt, color, stroke) => { const a = Math.atan2(y1 - y0, x1 - x0), b1 = [x1 - L * Math.cos(a - wdt), y1 - L * Math.sin(a - wdt)], b2 = [x1 - L * Math.cos(a + wdt), y1 - L * Math.sin(a + wdt)], bm = [x1 - L * .7 * Math.cos(a), y1 - L * .7 * Math.sin(a)];
+    return { d: `M${x1.toFixed(1)},${y1.toFixed(1)} L${b1[0].toFixed(1)},${b1[1].toFixed(1)} L${bm[0].toFixed(1)},${bm[1].toFixed(1)} L${b2[0].toFixed(1)},${b2[1].toFixed(1)} Z`, end: bm, color, stroke }; };
+  const dots = rows.map((r, idx) => {
     let [x, y] = pt(r.res.mvs.exact), t = 0;
     while (placed.some(([px, py]) => Math.hypot(px - x, py - y) < 13) && t < 24) { t++; const ang = t * 2.4, rad = 7 + t * 1.6; [x, y] = pt(r.res.mvs.exact); x += Math.cos(ang) * rad; y += Math.sin(ang) * rad; }
     placed.push([x, y]);
+    if (arrows) { const [cx, cy] = pt(r.res.cs.exact), L = Math.hypot(cx - x, cy - y);
+      if (L > 12) { const h = head(x, y, cx, cy, 11, .5); arr.push(`<line x1="${x.toFixed(1)}" y1="${y.toFixed(1)}" x2="${h.end[0].toFixed(1)}" y2="${h.end[1].toFixed(1)}" stroke="${fill[r.res.region]}" stroke-width="2.2" stroke-opacity=".75" stroke-linecap="round"/><path d="${h.d}" fill="${fill[r.res.region]}" fill-opacity=".9" stroke="#fff" stroke-width="1"/>`); } }
     let lx = x + 11, ly = y + 4, u = 0; const w = 12 * r.profile.name.length + 6;
     while (labels.some(([ax, ay, aw]) => Math.abs(ay - ly) < 13 && lx < ax + aw && ax < lx + w) && u < 12) { u++; ly += 13; }
     labels.push([lx, ly, w]);
-    return `<g><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="8" fill="${fill[r.res.region]}" stroke="#fff" stroke-width="2.2"><title>${esc(r.profile.name)} · ${D.MVS_TYPES[r.res.region].name} (${r.res.mvs.B}/${r.res.mvs.R}/${r.res.mvs.G})</title></circle>${names ? `${u ? `<line x1="${x + 6}" y1="${y + 2}" x2="${lx - 2}" y2="${ly - 4}" stroke="#1d2433" stroke-opacity=".35"/>` : ""}<text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" font-size="11" fill="#1d2433" font-family="Gowun Dodum,sans-serif" paint-order="stroke" stroke="#fff" stroke-width="3">${esc(r.profile.name)}</text>` : ""}</g>`; }).join("");
+    return `<g data-dot="${idx}" style="cursor:pointer"><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="14" fill="transparent"/><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="8" fill="${fill[r.res.region]}" stroke="#fff" stroke-width="2.2"><title>${esc(r.profile.name)} · ${D.MVS_TYPES[r.res.region].name} (${r.res.mvs.B}/${r.res.mvs.R}/${r.res.mvs.G})</title></circle>${names ? `${u ? `<line x1="${x + 6}" y1="${y + 2}" x2="${lx - 2}" y2="${ly - 4}" stroke="#1d2433" stroke-opacity=".35"/>` : ""}<text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" font-size="11" fill="#1d2433" font-family="Gowun Dodum,sans-serif" paint-order="stroke" stroke="#fff" stroke-width="3">${esc(r.profile.name)}</text>` : ""}</g>`; }).join("");
+  let team = "";
+  if (arrows && rows.length) { // 팀 평균 화살표
+    const avg = k => ["B", "R", "G"].reduce((o, c) => (o[c] = rows.reduce((t, r) => t + r.res[k].exact[c], 0) / rows.length, o), {});
+    const [ax, ay] = pt(avg("mvs")), [bx, by] = pt(avg("cs")), L = Math.hypot(bx - ax, by - ay);
+    if (L > 8) { const h = head(ax, ay, bx, by, 22, .5); team = `<line x1="${ax.toFixed(1)}" y1="${ay.toFixed(1)}" x2="${h.end[0].toFixed(1)}" y2="${h.end[1].toFixed(1)}" stroke="#fff" stroke-width="9" stroke-linecap="round" stroke-opacity=".9"/><line x1="${ax.toFixed(1)}" y1="${ay.toFixed(1)}" x2="${h.end[0].toFixed(1)}" y2="${h.end[1].toFixed(1)}" stroke="#1d2433" stroke-width="5" stroke-linecap="round"/><path d="${h.d}" fill="#1d2433" stroke="#fff" stroke-width="2"/>`; }
+    team += `<rect x="${(ax - 6).toFixed(1)}" y="${(ay - 6).toFixed(1)}" width="12" height="12" rx="2" fill="#1d2433" stroke="#fff" stroke-width="2"/><text x="${(ax + 10).toFixed(1)}" y="${(ay - 9).toFixed(1)}" font-size="12" font-weight="700" fill="#1d2433" font-family="Gowun Dodum,sans-serif" paint-order="stroke" stroke="#fff" stroke-width="3.5">팀 평균</text>`;
+  }
   const ff = 'font-family="Gowun Dodum,Malgun Gothic,sans-serif" font-size="13" font-weight="700"';
   return `<svg class="chart team" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="팀 동기 분포">${cells}
     <polygon points="${pt({ B: 100, R: 0, G: 0 }).join(",")} ${pt({ B: 0, R: 100, G: 0 }).join(",")} ${pt({ B: 0, R: 0, G: 100 }).join(",")}" fill="none" stroke="#1d2433" stroke-opacity=".25"/>
-    <text x="24" y="16" ${ff} fill="${COL.B}">BLUE 사람</text><text x="396" y="16" ${ff} fill="${COL.R}" text-anchor="end">성과 RED</text><text x="210" y="370" ${ff} fill="${COL.G}" text-anchor="middle">GREEN 절차</text>${dots}</svg>`;
+    <text x="24" y="16" ${ff} fill="${COL.B}">BLUE 사람</text><text x="396" y="16" ${ff} fill="${COL.R}" text-anchor="end">성과 RED</text><text x="210" y="370" ${ff} fill="${COL.G}" text-anchor="middle">GREEN 절차</text>${arrows ? arr.join("") : ""}${dots}${team}</svg>`;
 }
 const pct = (a, n) => n ? Math.round(a / n * 100) : 0;
 function dashBody(rows, st) {
@@ -1747,7 +1792,10 @@ function dashBody(rows, st) {
   const avgRank = hasS ? D.STRENGTHS.map((s, i) => ({ i, v: sRows.reduce((t, r) => t + r.res.str.rank[i], 0) / ns })).sort((x, y) => x.v - y.v) : [];
   const avgOvr = hasS ? D.STRENGTHS.map((s, i) => ({ i, v: sRows.reduce((t, r) => t + r.res.ovr.rank[i], 0) / ns })).sort((x, y) => x.v - y.v) : [];
   const arrows = { 큼: 0, 보통: 0, 작음: 0 }; rows.forEach(r => arrows[r.res.arrow.label]++);
-  const mean = c => rows.reduce((t, r) => t + r.res.mvs.exact[c], 0) / n;
+  const mean = c => rows.reduce((t, r) => t + r.res.mvs.exact[c], 0) / n, meanC = c => rows.reduce((t, r) => t + r.res.cs.exact[c], 0) / n;
+  const moves = ["B", "R", "G"].map(c => ({ c, a: mean(c), b: meanC(c), d: meanC(c) - mean(c) })), upC = moves.slice().sort((x, y) => y.d - x.d)[0];
+  const teamMove = `<div class="box tm"><h4>갈등이 생기면 팀은 이렇게 움직입니다</h4><p class="small" style="margin:0 0 6px">${upC.d > 2 ? `팀 평균이 <b style="color:${COL[upC.c]}">${D.CNAME[upC.c]}(${D.CONFLICT_KOR[upC.c]})</b> 쪽으로 이동합니다.` : "팀 평균 위치는 갈등 때도 크게 달라지지 않습니다."}</p>
+    <div class="tmrow">${moves.map(m => `<span style="color:${COL[m.c]}"><b>${D.CNAME[m.c]}</b> ${m.a.toFixed(0)}→${m.b.toFixed(0)} <i style="color:${m.d > 0 ? COL[m.c] : "#7A7F8C"}">${m.d > 0.5 ? "▲" + m.d.toFixed(0) : m.d < -0.5 ? "▼" + (-m.d).toFixed(0) : "–"}</i></span>`).join("")}</div></div>`;
   const bar = (label, v, color, max) => `<div class="sb" style="grid-template-columns:96px 1fr 44px"><span class="small">${label}</span><span class="t"><i style="width:${max ? v / max * 100 : 0}%;background:${color}"></i></span><b>${v}명</b></div>`;
   const maxT = Math.max(...types.map(k => cnt[k]), 1), max1 = Math.max(...Object.values(cs1), 1);
   const use = rows.filter(r => r.ans.mvs.length === D.MVS_ITEMS.length && r.ans.cs.length === D.CS_ITEMS.length && (!st.excl || r.res.quality.level !== "주의"));
@@ -1762,16 +1810,21 @@ function dashBody(rows, st) {
     <div class="kpi"><small>팀 평균 동기 (B/R/G)</small><b>${mean("B").toFixed(0)} / ${mean("R").toFixed(0)} / ${mean("G").toFixed(0)}</b></div>
     <div class="kpi"><small>결과 공감도 평균</small><b>${fits.length ? fitAvg.toFixed(1) + " / 5" : "–"}</b><span class="tiny">응답 신뢰도 주의 ${q.주의}명</span></div>
   </div>
-  <section class="glass" style="margin-top:14px"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">팀 동기 분포</h2><div class="row tight"><button class="btn ghost" id="nm">${st.names ? "이름 숨기기" : "이름 표시"}</button><button class="btn" id="big">크게 보기</button></div></div>
-    <div class="hero" style="margin-top:10px"><div>${teamSVG(rows, st.names)}</div>
-    <div>${types.map(k => bar(`<span class="typebadge mini" style="background:${colorOf(k)}">${D.MVS_TYPES[k].name}</span>`, cnt[k], colorOf(k), maxT)).join("")}<p class="tiny" style="margin-top:8px">점 하나가 참가자 한 명입니다. 점에 마우스를 올리면 이름과 점수가 보입니다.</p></div></div></section>
+  <section class="glass" style="margin-top:14px"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">팀 동기 분포</h2><div class="row tight"><button class="btn ${st.arrows ? "primary" : "ghost"}" id="arw">${st.arrows ? "갈등 화살표 켜짐" : "갈등 화살표 보기"}</button><button class="btn ghost" id="nm">${st.names ? "이름 숨기기" : "이름 표시"}</button><button class="btn" id="big">크게 보기</button></div></div>
+    <div class="hero" style="margin-top:10px"><div>${teamSVG(rows, st.names, st.arrows)}
+      <div class="legend" style="justify-content:center">${st.arrows ? `<span>● 평소 위치</span><span>▶ 갈등 시(화살촉)</span><span>■➜ 팀 평균</span>` : `<span>● 참가자 한 명의 평소 동기 위치</span>`}</div></div>
+    <div>${types.map(k => bar(`<span class="typebadge mini" style="background:${colorOf(k)}">${D.MVS_TYPES[k].name}</span>`, cnt[k], colorOf(k), maxT)).join("")}
+      ${teamMove}<p class="tiny" style="margin-top:8px">점을 누르면 이름과 점수가 보입니다. 화살표가 긴 사람일수록 갈등 때 평소와 다른 모습이 크게 드러납니다.</p></div></div></section>
   <section class="glass"><h2>갈등 상황의 첫 반응</h2><div class="cols"><div><h4 class="small sub" style="margin:0 0 6px">갈등 1단계</h4>${Object.entries(cs1).sort((x, y) => y[1] - x[1]).map(([k, v]) => bar(esc(k) + " " + k.replace(/[\[\]]/g, "").split("").map(c => D.CONFLICT_KOR[c]).join("·"), v, COL[k.length === 1 ? k : "H"], max1)).join("")}</div>
     <div><h4 class="small sub" style="margin:0 0 6px">갈등 순서 (상위 6)</h4><ol class="small" style="padding-left:20px;margin:0">${Object.entries(csAll).sort((x, y) => y[1] - x[1]).slice(0, 6).map(([k, v]) => `<li><b>${esc(k)}</b> ${v}명</li>`).join("")}</ol></div></div></section>
   ${hasS ? `<section class="glass"><h2>팀 강점 지도</h2><div class="cols">
     <div class="box"><h4>팀이 많이 쓰는 강점</h4><ol class="small" style="padding-left:20px;margin:0">${avgRank.slice(0, 5).map(x => `<li><span style="color:${COL[D.STRENGTHS[x.i].g]}">●</span> ${esc(D.STRENGTHS[x.i].name)} <span class="tiny">평균 ${x.v.toFixed(1)}위</span></li>`).join("")}</ol></div>
     <div class="box"><h4>팀에 부족한 강점</h4><ol class="small" style="padding-left:20px;margin:0">${avgRank.slice(-5).reverse().map(x => `<li><span style="color:${COL[D.STRENGTHS[x.i].g]}">●</span> ${esc(D.STRENGTHS[x.i].name)} <span class="tiny">평균 ${x.v.toFixed(1)}위</span></li>`).join("")}</ol></div>
     <div class="box"><h4>팀이 주의할 과용 강점</h4><ol class="small" style="padding-left:20px;margin:0">${avgOvr.slice(0, 5).map(x => `<li>${esc(D.STRENGTHS[x.i].on)} <span class="tiny">← ${esc(D.STRENGTHS[x.i].name)}</span></li>`).join("")}</ol></div></div></section>` : `<section class="glass"><h2>갈등 시 변화 크기</h2><p class="tiny" style="margin-top:0">순조로울 때와 갈등이 있을 때의 동기 위치가 얼마나 떨어져 있는지(화살표 길이)를 나눈 분포입니다. ‘큼’인 사람은 갈등이 생기면 주변이 알아챌 만큼 모습이 달라집니다.</p>${["큼", "보통", "작음"].map(k => bar(k, arrows[k], k === "큼" ? COL.R : k === "보통" ? "#c98a12" : COL.G, Math.max(...Object.values(arrows), 1))).join("")}</section>`}
-  <section class="glass"><h2>참가자 목록</h2><p class="tiny">이름을 누르면 참가자의 결과지를 볼 수 있습니다.</p><div class="scroll"><table class="table"><thead><tr><th>이름</th><th>동기 유형</th><th>갈등 순서</th><th>${hasS ? "상위 강점" : "변화 크기"}</th><th>응답 신뢰도</th></tr></thead><tbody>
+  <section class="glass"><h2>참가자 현황 <span class="tiny">(${n}명)</span></h2><p class="tiny">이름을 누르면 참가자의 결과지를 볼 수 있습니다.</p>
+    <div class="pcards">${sorted.map(r => `<button class="pcard" data-who="${rows.indexOf(r)}"><div class="pc1"><b>${esc(r.profile.name)}</b><span class="tiny">${esc(r.profile.org || "")}</span><span class="typebadge mini" style="background:${colorOf(r.res.region)}">${D.MVS_TYPES[r.res.region].name}</span></div>
+      <div class="pc2"><span>갈등 <b>${esc(r.res.seq.code)}</b></span><span>변화 <b>${r.res.arrow.label}</b></span><span style="color:${r.res.quality.level === "주의" ? "var(--R)" : r.res.quality.level === "보통" ? "#c98a12" : "var(--G)"}">신뢰도 <b>${r.res.quality.level}</b></span>${r.res.str ? `<span class="pcs">강점 ${r.res.str.order.slice(0, 3).map(i => esc(D.STRENGTHS[i].name)).join(", ")}</span>` : ""}</div></button>`).join("")}</div>
+    <div class="scroll ptable"><table class="table"><thead><tr><th>이름</th><th>동기 유형</th><th>갈등 순서</th><th>${hasS ? "상위 강점" : "변화 크기"}</th><th>응답 신뢰도</th></tr></thead><tbody>
     ${sorted.map(r => `<tr><td><button class="link" data-who="${rows.indexOf(r)}" style="padding:0;font-size:15px;color:inherit"><b>${esc(r.profile.name)}</b></button><br><span class="tiny">${esc(r.profile.org || "")}</span></td><td><span class="typebadge mini" style="background:${colorOf(r.res.region)}">${D.MVS_TYPES[r.res.region].name}</span><br><span class="tiny">${r.res.mvs.B}/${r.res.mvs.R}/${r.res.mvs.G}</span></td><td>${esc(r.res.seq.code)}</td><td class="small">${r.res.str ? r.res.str.order.slice(0, 3).map(i => esc(D.STRENGTHS[i].name)).join(", ") : r.res.arrow.label + ` <span class="tiny">${r.res.arrow.len.toFixed(0)}점</span>`}</td><td class="small" style="color:${r.res.quality.level === "주의" ? "var(--R)" : r.res.quality.level === "보통" ? "#c98a12" : "var(--G)"}">${r.res.quality.level}</td></tr>`).join("")}
   </tbody></table></div></section>
   <section class="glass"><details><summary style="cursor:pointer;font-weight:700">신뢰도·타당도 점검 (강사용)</summary>
@@ -1782,7 +1835,7 @@ function dashBody(rows, st) {
 }
 function viewDashboard(cfg) {
   stopDash();
-  const st = { names: false, excl: false, rows: cfg.rows || [], session: cfg.session || null, live: !!cfg.session, at: "" };
+  const st = { names: false, arrows: true, excl: false, rows: cfg.rows || [], session: cfg.session || null, live: !!cfg.session, at: "" };
   mount(`${topbar(`<button class="btn ghost" id="back">← 강사용</button>`)}
     <section class="glass"><div class="row" style="justify-content:space-between;align-items:flex-end"><div><span class="chip">${st.session ? "실시간 세션" : "결과 코드 분석"}</span><h1 style="margin:8px 0 4px">${esc(cfg.title)}</h1><p class="sub small" style="margin:0" id="dsub">${esc(cfg.sub || "")}</p></div>
       <div class="row tight">${st.session ? `<button class="btn ghost" id="live">자동 새로고침 켜짐</button><button class="btn" id="ref">새로고침</button>` : ""}<button class="btn" id="csv">CSV</button></div></div></section>
@@ -1792,7 +1845,10 @@ function viewDashboard(cfg) {
   const render = () => {
     const y = window.scrollY; $("#dash").innerHTML = dashBody(st.rows, st); window.scrollTo(0, y);
     $("#nm") && ($("#nm").onclick = () => { st.names = !st.names; render(); });
-    $("#big") && ($("#big").onclick = () => modal(`<div style="max-width:100%">${teamSVG(st.rows, st.names)}</div><button class="btn primary block" data-x style="margin-top:10px">닫기</button>`, m => { m.querySelector(".glass").style.maxWidth = "820px"; m.querySelector("[data-x]").onclick = () => { m.querySelector(".glass").style.maxWidth = ""; closeModal(); }; }));
+    $("#arw") && ($("#arw").onclick = () => { st.arrows = !st.arrows; render(); });
+    const dotTap = root => root.querySelectorAll("[data-dot]").forEach(g => g.onclick = () => { const r = st.rows[+g.dataset.dot]; if (r) toast(`${r.profile.name} · ${D.MVS_TYPES[r.res.region].name} (${r.res.mvs.B}/${r.res.mvs.R}/${r.res.mvs.G}) · 갈등 ${r.res.seq.code} · 변화 ${r.res.arrow.label}`); });
+    dotTap(document);
+    $("#big") && ($("#big").onclick = () => modal(`<div style="max-width:100%">${teamSVG(st.rows, st.names, st.arrows)}</div><button class="btn primary block" data-x style="margin-top:10px">닫기</button>`, m => { dotTap(m); m.querySelector(".glass").style.maxWidth = "820px"; m.querySelector("[data-x]").onclick = () => { m.querySelector(".glass").style.maxWidth = ""; closeModal(); }; }));
     $("#excl") && ($("#excl").onchange = e => { st.excl = e.target.checked; render(); });
     document.querySelectorAll("[data-who]").forEach(b => b.onclick = () => { stopDash(); const r = st.rows[+b.dataset.who]; viewResult(Object.assign({}, r), { back: () => viewDashboard(Object.assign({}, cfg, { rows: st.rows })) }); });
   };
@@ -1840,7 +1896,7 @@ document.getElementById("modal").addEventListener("click", e => { if (e.target.i
   // ② 안드로이드 카카오톡에서 처음 열면(진행 기록 없음) 바로 기본 브라우저로 넘김
   let tried = false; try { tried = !!sessionStorage.getItem("ex27_ext"); sessionStorage.setItem("ex27_ext", "1"); } catch (e) {}
   if (IS_ANDROID && IS_KAKAO && !tried && !store.get(KP) && !(store.get(KR) || []).length) {
-    openExternal(location.href);
+    openExternal(location.origin + location.pathname + location.search + (/^#[sk]=/.test(HASH0) ? HASH0 : ""));
   }
   viewHome();
 })();
