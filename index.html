@@ -172,6 +172,8 @@ p{margin:0 0 10px}.sub{color:var(--sub)}.small{font-size:14px}.tiny{font-size:13
 .wide .hero{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr)}
 .daycode{display:flex;flex-direction:column;align-items:center;gap:4px;width:100%;margin-top:14px;padding:22px 12px;border-radius:22px;border:1px solid var(--hair);background:var(--glass);color:inherit;font:inherit;cursor:pointer;box-shadow:0 10px 30px rgba(30,40,80,.08)}
 .daycode b{font-size:clamp(52px,16vw,84px);letter-spacing:.18em;line-height:1.1;padding-left:.18em;color:var(--ink,#1d2433)}
+.warnbox{border-color:rgba(214,138,18,.45);background:rgba(255,236,200,.55)}
+.warnbox b{color:#7a4a00}
 
 </style>
 </head>
@@ -904,15 +906,75 @@ const errText = (r, e) => r && r.error ? (ERRMSG[r.error] || "오류: " + r.erro
 /* ---------- 다운로드 (아티팩트 뷰어/일반 브라우저 공용) ---------- */
 let DL = null;
 try { if (window.claude && typeof window.claude.use === "function") window.claude.use("downloads").then(d => { DL = d; }).catch(() => {}); } catch (e) {}
+/* ---------- 기기·브라우저 판별 (모바일 저장 방식이 브라우저마다 다름) ---------- */
+const UA = navigator.userAgent || "";
+const IS_ANDROID = /Android/i.test(UA);
+const IS_IOS = /iPhone|iPad|iPod/i.test(UA) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const IS_MOBILE = IS_ANDROID || IS_IOS;
+const IS_KAKAO = /KAKAOTALK/i.test(UA);
+const INAPP = IS_KAKAO || /NAVER\(inapp|Instagram|FBAN|FBAV|FB_IAB|Line\/|BAND\/|DaumApps|everytimeApp|; wv\)/i.test(UA);
+const INAPP_NAME = IS_KAKAO ? "카카오톡" : /NAVER/i.test(UA) ? "네이버 앱" : /BAND\//.test(UA) ? "밴드" : /Line\//.test(UA) ? "라인" : /Instagram|FBAN|FBAV/i.test(UA) ? "SNS 앱" : "앱";
+const NEED_EXTERNAL = IS_ANDROID && INAPP; // 안드로이드 앱 안 브라우저는 PDF 저장(blob 다운로드)이 되지 않음
+function externalURL(url) { // 기본 브라우저(크롬·삼성 인터넷)로 열기
+  if (IS_KAKAO) return "kakaotalk://web/openExternal?url=" + encodeURIComponent(url);
+  if (IS_ANDROID) return "intent://" + url.replace(/^https?:\/\//, "") + "#Intent;scheme=https;S.browser_fallback_url=" + encodeURIComponent(url) + ";end";
+  return url;
+}
+function openExternal(url) { const u = externalURL(url); window.__lastExternal = u; location.href = u; }
+const safeName = n => String(n).replace(/[\\/:*?"<>|\n\r]+/g, "_");
+
+let saveURL = null;
 async function saveFile(name, data, mime) {
+  name = safeName(name);
   if (DL) {
     try { await DL.save({ filename: name, data }); toast("저장했습니다."); return; }
     catch (e) { if (e && e.code === "declined") { toast("저장을 취소했습니다."); return; } }
   }
   const blob = data instanceof Blob ? data : new Blob([data], { type: mime || "application/octet-stream" });
-  const url = URL.createObjectURL(blob), a = document.createElement("a");
-  a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 4000); toast("다운로드를 시작했습니다.");
+  if (!IS_MOBILE && !INAPP) { // PC: 바로 다운로드
+    const url = URL.createObjectURL(blob); clickDownload(url, name);
+    setTimeout(() => URL.revokeObjectURL(url), 120000); toast("다운로드를 시작했습니다."); return;
+  }
+  saveSheet(name, blob);
+}
+function clickDownload(url, name) { const a = document.createElement("a"); a.href = url; a.download = name; a.rel = "noopener"; document.body.appendChild(a); a.click(); a.remove(); }
+/* 휴대폰: 파일이 준비되면 사용자가 직접 버튼을 눌러 저장·공유하게 함 (시간이 지나 자동 다운로드가 막히는 문제 방지) */
+function saveSheet(name, blob, opt) {
+  opt = opt || {};
+  if (saveURL) URL.revokeObjectURL(saveURL);
+  saveURL = URL.createObjectURL(blob);
+  const isPDF = /\.pdf$/i.test(name), kind = isPDF ? "PDF" : "파일";
+  let file = null; try { file = new File([blob], name, { type: blob.type || "application/octet-stream" }); } catch (e) {}
+  const canShare = !!(file && navigator.canShare && navigator.share && (() => { try { return navigator.canShare({ files: [file] }); } catch (e) { return false; } })());
+  const where = IS_ANDROID ? "휴대폰의 <b>내 파일 → 다운로드</b> 폴더에 저장됩니다. 저장 직후 화면 위쪽 알림이나 아래쪽 안내창의 ‘열기’를 누르면 바로 볼 수 있습니다."
+    : IS_IOS ? "저장 화면이 열리면 <b>‘파일에 저장’</b>을 고르세요. 이후 <b>파일 앱 → 다운로드</b>에서 열 수 있습니다." : "브라우저의 다운로드 폴더에 저장됩니다.";
+  const ext = NEED_EXTERNAL && opt.extURL;
+  modal(`<h2>${kind}가 준비되었습니다</h2><p class="small" style="margin:0 0 4px"><b>${esc(name)}</b> <span class="tiny">(${Math.max(1, Math.round(blob.size / 1024))}KB)</span></p>
+    ${ext ? `<div class="box warnbox"><b>${INAPP_NAME} 안에서는 ${kind} 저장이 되지 않습니다.</b><p class="small" style="margin:6px 0 10px">아래 버튼을 누르면 결과를 그대로 가지고 <b>크롬 또는 삼성 인터넷</b>에서 열립니다. 그 화면에서 ‘PDF 다운로드’를 한 번 더 눌러 주세요.</p><button class="btn primary block" id="sx">크롬·삼성 인터넷에서 열기</button></div>` : ""}
+    <div class="col" style="display:grid;gap:8px;margin-top:12px">
+      ${ext ? "" : `<button class="btn primary block" id="sv">기기에 저장하기</button>`}
+      ${canShare ? `<button class="btn ${ext ? "primary" : ""} block" id="sh">공유·다른 앱으로 보내기 <span class="tiny">(카카오톡 나에게 보내기, 드라이브 등)</span></button>` : ""}
+      ${!IS_ANDROID && isPDF ? `<button class="btn block" id="op">바로 열어 보기</button>` : ""}
+    </div>
+    ${ext ? "" : `<p class="tiny" style="margin:10px 0 0">${where}</p>`}
+    <button class="btn ghost block" data-x style="margin-top:10px">닫기</button>`, m => {
+    m.querySelector("[data-x]").onclick = () => { closeModal(); setTimeout(() => { if (saveURL) { URL.revokeObjectURL(saveURL); saveURL = null; } }, 60000); };
+    const sv = m.querySelector("#sv"); if (sv) sv.onclick = () => { clickDownload(saveURL, name); toast(IS_ANDROID ? "저장을 시작했습니다. 내 파일 → 다운로드에서 확인하세요." : "저장을 시작했습니다."); };
+    const sh = m.querySelector("#sh"); if (sh) sh.onclick = async () => { try { await navigator.share({ files: [file], title: name }); } catch (e) { if (!e || e.name !== "AbortError") toast("공유하지 못했습니다. ‘기기에 저장하기’를 이용해 주세요."); } };
+    const op = m.querySelector("#op"); if (op) op.onclick = () => { const w = window.open(saveURL, "_blank"); if (!w) location.href = saveURL; };
+    const sx = m.querySelector("#sx"); if (sx) sx.onclick = () => openExternal(opt.extURL);
+  });
+}
+/* 결과를 외부 브라우저로 옮길 때 쓰는 주소 (#r=결과코드) */
+function resultLink(rec) {
+  const hp = new URLSearchParams(); hp.set("r", codeOf(rec));
+  if (rec.session) { hp.set("sn", rec.session.name || ""); hp.set("sid", rec.session.id || ""); hp.set("sc", rec.session.code || ""); }
+  if (rec.sent) hp.set("sent", "1"); if (rec.rid) hp.set("rid", rec.rid); if (!rec.consent) hp.set("nc", "1");
+  return location.origin + location.pathname + "#" + hp.toString();
+}
+function inappBanner(rec) {
+  if (!NEED_EXTERNAL) return "";
+  return `<div class="box warnbox" style="margin-top:12px"><b>지금 ${INAPP_NAME} 안의 화면입니다.</b><p class="small" style="margin:6px 0 10px">${rec ? "PDF 저장은 크롬·삼성 인터넷에서만 됩니다. 아래 버튼을 누르면 결과를 그대로 가지고 이동합니다." : "진단은 이대로 해도 되지만, 결과 PDF 저장은 크롬·삼성 인터넷에서만 됩니다. 시작하기 전에 브라우저로 여는 것을 권합니다."}</p><button class="btn ${rec ? "primary" : ""} block" id="extgo">크롬·삼성 인터넷에서 열기</button></div>`;
 }
 
 /* ---------- 공통 UI ---------- */
@@ -988,6 +1050,7 @@ function viewHome() {
   ${pg ? `<section class="glass"><h2>진행 중인 진단이 있습니다</h2><p class="sub">${esc(pg.profile.name)}님 · ${doneCount(pg.ans)} / ${QTOTAL}문항 완료 (${pct}%)</p><div class="bar" style="margin:8px 0 14px"><i style="width:${pct}%"></i></div><div class="row"><button class="btn primary" id="resume">이어서 진단하기</button><button class="btn ghost" id="fresh">새로 시작하기</button></div></section>`
     : `<button class="btn primary block" id="start" style="min-height:56px;font-size:18px;margin-bottom:12px">진단 시작하기</button>`}
   ${res.length ? `<button class="btn block" id="hist">저장된 결과 보기 (${res.length})</button>` : ""}
+  ${pg ? "" : inappBanner()}
   ${storeOK ? "" : `<p class="tiny" style="margin-top:10px">이 브라우저에서는 저장 기능을 쓸 수 없어, 창을 닫으면 진행 내용이 사라집니다.</p>`}
   ${foot()}`);
   bindFoot();
@@ -995,6 +1058,7 @@ function viewHome() {
   $("#resume") && ($("#resume").onclick = () => viewQuiz());
   $("#fresh") && ($("#fresh").onclick = () => confirmBox("진행 중인 응답이 삭제되고 처음부터 다시 시작합니다.", "새로 시작", () => { store.del(KP); viewStart(); }));
   $("#hist") && ($("#hist").onclick = viewHistory);
+  $("#extgo") && ($("#extgo").onclick = () => openExternal(location.origin + location.pathname));
 }
 
 /* ================= 화면: 시작(정보 + 세션 비밀번호) ================= */
@@ -1293,6 +1357,7 @@ function viewResult(rec, opt) {
     <nav class="secnav">${secsOf(rec).map(([id, t]) => `<a href="#${id}">${t}</a>`).join("")}</nav>
     <section class="glass"><span class="chip">${esc(p.date)} 진단</span><h1 style="margin-top:10px">${esc(p.name)}님의 ${LITE ? "동기·갈등" : "업무성향"} 결과</h1><p class="sub">${esc(p.org || "")}</p>
       ${opt.back ? `<p class="tiny">강사용 보기 · 참가자 결과지</p>` : `<p id="sst">${sendState(rec)}</p>`}
+      ${opt.back ? "" : inappBanner(rec)}
       <div class="row" style="margin-top:8px"><button class="btn primary" id="pdf">PDF 다운로드</button>${opt.back || rec.sent || !rec.consent ? "" : `<button class="btn" id="code">강사 제출용 결과 코드</button>`}</div></section>
     ${secsOf(rec).map(([id, t, fn]) => `<section class="glass" id="${id}"><h2>${t}</h2>${fn(rec, false)}</section>`).join("")}
     ${opt.back ? "" : `<div class="row"><button class="btn" id="home2">처음 화면으로</button><button class="btn" id="hist">저장된 결과 목록</button></div>`}${foot()}`);
@@ -1300,6 +1365,7 @@ function viewResult(rec, opt) {
   document.querySelectorAll(".secnav a").forEach(a => a.onclick = e => { e.preventDefault(); const el = document.getElementById(a.getAttribute("href").slice(1)); el && el.scrollIntoView({ behavior: "smooth" }); });
   if (opt.back) { $("#home").onclick = opt.back; } else { $("#home").onclick = $("#home2").onclick = viewHome; $("#hist").onclick = viewHistory; }
   $("#pdf").onclick = () => makePDF(rec);
+  $("#extgo") && ($("#extgo").onclick = () => openExternal(resultLink(rec)));
   $("#code") && ($("#code").onclick = () => showCode(rec));
   const bindResend = () => { const b = $("#resend"); if (b) b.onclick = async () => { b.textContent = "보내는 중…"; const r = await sendRec(rec); toast(r.ok ? "제출했습니다." : rec.sendErr || "보내지 못했습니다."); $("#sst").innerHTML = sendState(rec); bindResend(); }; };
   bindResend();
@@ -1364,11 +1430,13 @@ async function makePDF(rec) {
         const h = Math.min(pageH, cv.height - y), part = document.createElement("canvas"); part.width = cv.width; part.height = pageH;
         const ctx = part.getContext("2d"); ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, part.width, part.height); ctx.drawImage(cv, 0, y, cv.width, h, 0, 0, cv.width, h);
         if (!first) pdf.addPage(); first = false;
-        pdf.addImage(part.toDataURL("image/jpeg", .92), "JPEG", 0, 0, 210, 297);
+        pdf.addImage(part.toDataURL("image/jpeg", .88), "JPEG", 0, 0, 210, 297, undefined, "FAST");
       }
     }
     const blob = pdf.output("blob");
-    await saveFile(`${LITE ? "동기갈등진단" : "업무성향진단"}_${p.name}_${p.date}.pdf`, blob, "application/pdf");
+    const fname = safeName(`${LITE ? "동기갈등진단" : "업무성향진단"}_${p.name}_${p.date}.pdf`);
+    if (DL || (!IS_MOBILE && !INAPP)) await saveFile(fname, blob, "application/pdf");
+    else saveSheet(fname, blob, { extURL: rec.readonly ? "" : resultLink(rec) });
   } catch (e) { console.error(e); toast("PDF를 만들지 못했습니다. 다시 시도해 주세요."); }
   stage.remove(); busy = false;
 }
@@ -1704,7 +1772,29 @@ function viewDashboard(cfg) {
 
 /* ---------- 시작 ---------- */
 document.getElementById("modal").addEventListener("click", e => { if (e.target.id === "modal") closeModal(); });
-viewHome();
+(function boot() {
+  // ① 앱 안 브라우저에서 넘어온 결과(#r=결과코드)를 이 브라우저에 저장하고 바로 보여 줌
+  if (location.hash.indexOf("#r=") === 0) {
+    const hp = new URLSearchParams(location.hash.slice(1)); history.replaceState(null, "", location.pathname + location.search);
+    try {
+      const code = hp.get("r"), list = store.get(KR) || [];
+      let rec = list.find(x => { try { return codeOf(x) === code; } catch (e) { return false; } });
+      if (!rec) {
+        const sess = hp.get("sid") || hp.get("sn") ? { id: hp.get("sid") || "", name: hp.get("sn") || "", code: hp.get("sc") || "" } : null;
+        rec = fromCode(code, { id: "r" + Date.now(), v: 3, session: sess, consent: !hp.get("nc"), sent: !!hp.get("sent"), rid: hp.get("rid") || "" });
+        saveRec(rec);
+      }
+      toast("결과를 이 브라우저로 가져왔습니다. ‘PDF 다운로드’를 눌러 주세요.");
+      return viewResult(rec);
+    } catch (e) { console.error(e); toast("결과를 가져오지 못했습니다. 이전 화면에서 ‘강사 제출용 결과 코드’를 이용해 주세요."); }
+  }
+  // ② 안드로이드 카카오톡에서 처음 열면(진행 기록 없음) 바로 기본 브라우저로 넘김
+  let tried = false; try { tried = !!sessionStorage.getItem("ex27_ext"); sessionStorage.setItem("ex27_ext", "1"); } catch (e) {}
+  if (IS_ANDROID && IS_KAKAO && !tried && !store.get(KP) && !(store.get(KR) || []).length) {
+    openExternal(location.href);
+  }
+  viewHome();
+})();
 }
 
 </script>
