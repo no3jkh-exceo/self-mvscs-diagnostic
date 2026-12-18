@@ -174,6 +174,10 @@ p{margin:0 0 10px}.sub{color:var(--sub)}.small{font-size:14px}.tiny{font-size:13
 .daycode b{font-size:clamp(52px,16vw,84px);letter-spacing:.18em;line-height:1.1;padding-left:.18em;color:var(--ink,#1d2433)}
 .warnbox{border-color:rgba(214,138,18,.45);background:rgba(255,236,200,.55)}
 .warnbox b{color:#7a4a00}
+.csviz{align-items:start;margin:12px 0 16px}
+.csviz .vizh{margin:0 0 8px;font-size:15px}
+.table.shift{margin-top:10px}.table.shift td,.table.shift th{padding:6px 8px}
+.pp .csviz{gap:12px}
 
 </style>
 </head>
@@ -1249,16 +1253,25 @@ function triSVG(r, opt) {
   const f = (b, rr, g) => pt({ B: b * 100, R: rr * 100, G: g * 100 }).map(v => v.toFixed(1)).join(",");
   const m = pt(r.mvs.exact || r.mvs), c = pt(r.cs.exact || r.cs);
   const ang = Math.atan2(c[1] - m[1], c[0] - m[0]), len = Math.hypot(c[0] - m[0], c[1] - m[1]);
-  const ah = len > 6 ? `<path d="M${c[0]},${c[1]} l${(-12 * Math.cos(ang - .45)).toFixed(1)},${(-12 * Math.sin(ang - .45)).toFixed(1)} M${c[0]},${c[1]} l${(-12 * Math.cos(ang + .45)).toFixed(1)},${(-12 * Math.sin(ang + .45)).toFixed(1)}" stroke="#1d2433" stroke-width="3.2" stroke-linecap="round" fill="none"/>` : `<circle cx="${c[0]}" cy="${c[1]}" r="9" fill="none" stroke="#1d2433" stroke-width="2.5"/>`;
   const ff = 'font-family="Gowun Dodum,Malgun Gothic,sans-serif"';
+  const HL = opt.big ? 20 : 16, HW = opt.big ? .5 : .48; // 화살촉 길이·벌어짐
+  const tipPt = (a, d) => [c[0] - d * Math.cos(a), c[1] - d * Math.sin(a)];
+  const b1 = tipPt(ang - HW, HL), b2 = tipPt(ang + HW, HL), bm = tipPt(ang, HL * .72);
+  const lineEnd = len > HL ? bm : c;
+  const ah = len > 7 ? `<path d="M${c[0].toFixed(1)},${c[1].toFixed(1)} L${b1[0].toFixed(1)},${b1[1].toFixed(1)} L${bm[0].toFixed(1)},${bm[1].toFixed(1)} L${b2[0].toFixed(1)},${b2[1].toFixed(1)} Z" fill="#1d2433" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/>`
+    : `<circle cx="${c[0]}" cy="${c[1]}" r="11" fill="none" stroke="#1d2433" stroke-width="2.5" stroke-dasharray="4 3"/>`;
+  const lab = (x, y, t, anchor) => `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" ${ff} font-size="12.5" font-weight="700" fill="#1d2433" text-anchor="${anchor}" paint-order="stroke" stroke="#fff" stroke-width="4" stroke-linejoin="round">${t}</text>`;
+  const ux = len > 1 ? (c[0] - m[0]) / len : 0, uy = len > 1 ? (c[1] - m[1]) / len : -1;
+  const place = (p0, dir, t) => { const x = Math.min(W - 6, Math.max(6, p0[0] + dir * ux * 18)), y = Math.min(H - 24, Math.max(30, p0[1] + dir * uy * 18 + 4)); return lab(x, y, t, x < 60 ? "start" : x > W - 60 ? "end" : "middle"); };
+  const labels = opt.labels ? (len > 7 ? place(m, -1, "평소") + place(c, 1, "갈등 시") : lab(m[0], Math.max(30, m[1] - 16), "평소 ≈ 갈등 시", "middle")) : "";
   return `<svg class="chart" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="동기 위치와 갈등 화살표">
     ${cells.map(([ps, k]) => `<polygon points="${ps.map(([i, j]) => P2(i, j)).join(" ")}" fill="${tint(fill[k], r.region === k ? .5 : .17)}" stroke="${tint(fill[k], r.region === k ? .5 : .17)}" stroke-width=".8" stroke-linejoin="round"/>`).join("")}
     <polygon points="${f(1, 0, 0)} ${f(0, 1, 0)} ${f(0, 0, 1)}" fill="none" stroke="#1d2433" stroke-opacity=".25" stroke-width="1.5"/>
     <text x="22" y="12" ${ff} font-size="12" font-weight="700" fill="${COL.B}">BLUE 사람</text>
     <text x="338" y="12" ${ff} font-size="12" font-weight="700" fill="${COL.R}" text-anchor="end">성과 RED</text>
     <text x="180" y="314" ${ff} font-size="12" font-weight="700" fill="${COL.G}" text-anchor="middle">GREEN 절차</text>
-    <line x1="${m[0]}" y1="${m[1]}" x2="${c[0]}" y2="${c[1]}" stroke="#1d2433" stroke-width="3.2" stroke-linecap="round"/>${ah}
-    <circle cx="${m[0]}" cy="${m[1]}" r="8" fill="#1d2433" stroke="#fff" stroke-width="2.5"/>
+    ${len > 7 ? `<line x1="${m[0]}" y1="${m[1]}" x2="${lineEnd[0].toFixed(1)}" y2="${lineEnd[1].toFixed(1)}" stroke="#1d2433" stroke-width="${opt.big ? 4 : 3.4}" stroke-linecap="round"/>` : ""}${ah}
+    <circle cx="${m[0]}" cy="${m[1]}" r="${opt.big ? 9 : 8}" fill="#1d2433" stroke="#fff" stroke-width="2.5"/>${labels}
   </svg>`;
 }
 const svgImg = svg => `<img class="chart" alt="" src="data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}">`;
@@ -1267,6 +1280,32 @@ const badge = (k, txt) => `<span class="typebadge" style="background:${colorOf(k
 const csColor = code => { const f = code.replace(/[\[\]]/g, "").split("-")[0]; return f.length === 3 ? "H" : f.length === 2 ? (f === "BR" ? "RB" : f) : f; };
 function bars(s, title) {
   return `<div class="scorebars"><div class="tiny" style="margin-bottom:2px">${title}</div>${["B", "R", "G"].map(c => `<div class="sb"><span style="color:${COL[c]};font-weight:700">${D.CNAME[c]}</span><span class="t"><i style="width:${s[c]}%;background:${COL[c]}"></i></span><b>${s[c]}</b></div>`).join("")}</div>`;
+}
+let gradSeq = 0;
+function csFlowSVG(code) { // 갈등 1→2→3단계를 아래로 향하는 화살촉으로 표현 (단계가 갈수록 초점이 좁아짐)
+  const stg = stagesOf(code), W = 360, H = 348, id = "cg" + (++gradSeq) + Math.random().toString(36).slice(2, 6);
+  const ff = 'font-family="Gowun Dodum,Malgun Gothic,sans-serif"';
+  const rows = [{ w: 344, y: 4 }, { w: 284, y: 118 }, { w: 224, y: 232 }], hBody = 88, tip = 20;
+  const defs = [], shapes = [];
+  rows.forEach((rw, n) => {
+    const cs = stg[n] || [], x0 = (W - rw.w) / 2, x1 = x0 + rw.w, y0 = rw.y, y1 = y0 + hBody, cx = W / 2;
+    let fill;
+    if (cs.length <= 1) fill = COL[cs[0]] || "#7A7F8C";
+    else { defs.push(`<linearGradient id="${id}${n}" x1="0" x2="1" y1="0" y2="0">${cs.map((c, k) => `<stop offset="${k / (cs.length - 1) * 100}%" stop-color="${COL[c]}"/>`).join("")}</linearGradient>`); fill = `url(#${id}${n})`; }
+    const S = D.STAGES[n], name = S.title.split("·")[1].trim();
+    const who = cs.length ? cs.map(c => `${D.CNAME[c]} ${D.CONFLICT_KOR[c]}`).join(" 또는 ") : "";
+    const tY = n === 0 ? y0 + 26 : y0 + tip + 20;
+    shapes.push(`<path d="M${x0},${y0} ${n === 0 ? "" : `L${cx},${y0 + tip}`} L${x1},${y0} L${x1},${y1} L${cx},${y1 + tip} L${x0},${y1} Z" fill="${fill}" stroke="#fff" stroke-width="2" stroke-linejoin="round"/>
+      <text x="${cx}" y="${tY}" ${ff} font-size="15.5" font-weight="700" fill="#fff" text-anchor="middle">${n + 1}단계 · ${name}</text>
+      <text x="${cx}" y="${tY + 20}" ${ff} font-size="13" font-weight="700" fill="#fff" text-anchor="middle">${who}</text>
+      <text x="${cx}" y="${tY + 38}" ${ff} font-size="11.5" fill="#fff" fill-opacity=".95" text-anchor="middle">초점: ${S.focus}</text>`);
+  });
+  return `<svg class="chart" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="갈등 단계 흐름 ${code}"><defs>${defs.join("")}</defs>${shapes.join("")}</svg>`;
+}
+function csShift(r) { // 평소 → 갈등 시 점수 변화표
+  return `<table class="table shift"><thead><tr><th>동기</th><th class="num">평소</th><th></th><th class="num">갈등 시</th><th class="num">변화</th></tr></thead><tbody>${["B", "R", "G"].map(c => {
+    const a = Math.round(r.mvs.exact ? r.mvs.exact[c] : r.mvs[c]), b = Math.round(r.cs.exact ? r.cs.exact[c] : r.cs[c]), d = b - a;
+    return `<tr><td style="color:${COL[c]};font-weight:700">${D.CNAME[c]} <span class="tiny">${D.CONFLICT_KOR[c]}</span></td><td class="num">${a}</td><td class="num tiny">→</td><td class="num"><b>${b}</b></td><td class="num" style="color:${d > 0 ? COL[c] : d < 0 ? "#7A7F8C" : "inherit"};font-weight:700">${d > 0 ? "▲ " + d : d < 0 ? "▼ " + (-d) : "–"}</td></tr>`; }).join("")}</tbody></table>`;
 }
 function stagesOf(code) { const out = []; code.split("-").forEach(seg => { const cs = seg.replace(/[\[\]]/g, "").split(""); cs.forEach(() => out.push(cs)); }); return out.slice(0, 3); }
 function qualityBox(rec, pdf) {
@@ -1280,7 +1319,7 @@ function qualityBox(rec, pdf) {
 function secSummary(rec, pdf) {
   const r = rec.res, T = D.MVS_TYPES[r.region], top = r.str ? r.str.order.slice(0, 3).map(i => D.STRENGTHS[i]) : null, otop = r.ovr ? r.ovr.order.slice(0, 3).map(i => D.STRENGTHS[i]) : null;
   const svg = triSVG(r);
-  return `<div class="hero"><div>${pdf ? svgImg(svg) : svg}<div class="legend" style="justify-content:center"><span>● 동기 위치(순조로울 때)</span><span>➜ 갈등 시 이동 방향</span></div></div>
+  return `<div class="hero"><div>${pdf ? svgImg(svg) : svg}<div class="legend" style="justify-content:center"><span>● 평소(순조로울 때) 동기 위치</span><span>▶ 화살촉 = 갈등 시 옮겨 가는 위치</span></div></div>
     <div><div class="kpis">
       <div class="kpi"><small>동기가치체계</small><b>${T.name}</b><span class="tiny">${T.alias}</span></div>
       <div class="kpi"><small>갈등 순서</small><b>${esc(r.seq.code)}</b><span class="tiny">1단계 ${esc(r.seq.first.replace(/[\[\]]/g, "").split("").map(c => D.CONFLICT_KOR[c]).join("·"))}</span></div>
@@ -1303,8 +1342,18 @@ function secMVS(rec) {
 }
 function secCS(rec, pdf) {
   const r = rec.res, code = r.seq.code, stg = stagesOf(code), first = r.seq.first, S1 = D.STAGE1[first] || D.STAGE1["[BRG]"];
+  const tri = triSVG(r, { labels: true, big: true }), flow = csFlowSVG(code);
+  const up = ["B", "R", "G"].map(c => ({ c, d: (r.cs.exact ? r.cs.exact[c] : r.cs[c]) - (r.mvs.exact ? r.mvs.exact[c] : r.mvs[c]) })).sort((x, y) => y.d - x.d)[0];
   return `<div class="row" style="align-items:center;gap:10px;margin-bottom:8px">${badge(csColor(code), "갈등 순서 " + code)}<span class="sub">수용 BLUE · 주장 RED · 분석 GREEN</span></div>
     <p>${esc(D.CS_TYPES[code] || "")}</p>
+    <div class="hero csviz">
+      <div><h4 class="vizh">① 갈등이 생기면 나는 어디로 움직이나</h4>${pdf ? svgImg(tri) : tri}
+        <div class="legend" style="justify-content:center"><span>● 평소(순조로울 때)</span><span>▶ 화살촉 = 갈등 시</span></div>
+        <p class="small" style="margin:6px 0 0">${r.arrow.len > 3 ? `갈등이 생기면 <b style="color:${COL[up.c]}">${D.CNAME[up.c]}(${D.CONFLICT_KOR[up.c]})</b> 쪽으로 움직입니다. 화살표가 길수록 평소와 다른 모습이 크게 드러납니다(변화 크기 <b>${r.arrow.label}</b>).` : `평소와 갈등 시의 위치가 거의 같습니다. 갈등이 생겨도 겉으로 드러나는 변화가 적어, 주변에서 알아차리기 어렵습니다.`}</p>
+        ${csShift(r)}</div>
+      <div><h4 class="vizh">② 갈등이 이어지면 이렇게 바뀝니다</h4>${pdf ? svgImg(flow) : flow}
+        <p class="small" style="margin:6px 0 0">갈등이 길어질수록 화살촉이 좁아지듯 <b>생각의 범위가 ‘상대·문제’에서 ‘나 자신’으로 좁아집니다.</b> 가능하면 1단계에서 갈등을 다루는 것이 가장 생산적입니다.</p></div>
+    </div>
     <p class="tiny">[ ] 괄호는 두 동기가 섞여 있거나, 상황에 따라 둘 중 하나를 고른다는 뜻입니다.</p>
     <div class="stages">${D.STAGES.map((S, n) => { const cs = stg[n] || []; const lc = cs.length === 1 ? COL[cs[0]] : "#7A7F8C";
       return `<div class="stg" style="border-left-color:${lc}"><div class="h"><span>${S.title}</span><span class="tiny">초점: ${S.focus}</span></div><p class="small sub" style="margin:4px 0 8px">${esc(S.desc)}</p>
